@@ -38,7 +38,7 @@ Requisitos: Python 3.12 ou mais novo e Terraform 1.11 ou mais novo. O `terraform
 
 | # | Teste | Verifica |
 |---|---|---|
-| 1 | pytest | o script de sync, com a AWS simulada (detalhes abaixo) |
+| 1 | pytest | o script de sync (com a AWS simulada) e o clone por issue (detalhes abaixo) |
 | 2 | ruff | erros no código Python |
 | 3 | terraform fmt | formatação |
 | 4–6 | terraform validate | sintaxe das stacks `producer`, `governance` e `github_oidc` |
@@ -67,6 +67,26 @@ então é normal ver linhas `FAIL` na saída deles.
 | `SUCCESS` sem nenhum asset | erro |
 | Tempo esgotado | erro |
 | `config.yaml` tem região e tempos válidos | sucesso |
+
+### Cenários do clone por issue (`tests/test_clone_request.py`)
+
+| Cenário | Esperado |
+|---|---|
+| Todos os campos preenchidos | `config.yaml` atualizado e resposta com os próximos passos |
+| Campo vazio ou fora da regra | erro, com todos os problemas de uma vez |
+| Issue escrita sem o formulário | erro |
+| Mesmo `project` do repositório de origem | erro, sem alterar nada |
+| `project` gravado sem aspas | o `deploy.yml` consegue ler o nome |
+| Resposta da issue | lista todos os secrets que o `deploy.yml` usa |
+| Formulário | pede todos os campos como obrigatórios |
+
+No GitHub, em 10/12/2026:
+
+| Teste | Resultado |
+|---|---|
+| Issue com valores inválidos | recusada, com o motivo no comentário |
+| Issue válida sem o `CLONE_TOKEN` | parou avisando que falta o secret |
+| Issue válida com o `CLONE_TOKEN` | repositório privado criado, Actions desligado, só o `config.yaml` diferente |
 
 ## 2. Testes na AWS
 

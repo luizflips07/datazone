@@ -125,6 +125,7 @@ Todos os campos de `metadata` e o `comment` de cada coluna são obrigatórios. A
 | `docs/CLONE_POR_ISSUE.md` | [como clonar por issue](docs/CLONE_POR_ISSUE.md) |
 | `testes/` | scripts que executam todos os testes (locais e na AWS) |
 | `docs/COMO_EXECUTAR.md` | passo a passo |
+| `docs/VARIAVEIS.md` | [todas as variáveis, onde são criadas e os valores aceitos](docs/VARIAVEIS.md) |
 | `docs/CRIAR_DOMINIO_PROJETO.md` | [criação manual do domínio e do projeto no DataZone](docs/CRIAR_DOMINIO_PROJETO.md) |
 | `docs/TESTES.md` | [o que é testado e como rodar](docs/TESTES.md) |
 
