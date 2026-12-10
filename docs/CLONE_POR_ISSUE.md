@@ -4,6 +4,34 @@ Abrir uma issue pelo modelo **Clonar este repositório** cria um repositório **
 com o conteúdo e o histórico da `main`, mais um commit com os valores informados no `config.yaml`.
 A variável, os environments e os secrets do GitHub Actions também são criados no repositório novo.
 
+## Como funciona, passo a passo
+
+```mermaid
+flowchart LR
+    I["Issue [clone]"] --> V{"Campos válidos?"}
+    V -->|não| E["Comenta o motivo"]
+    V -->|sim| C["Cria o repositório privado<br/>e copia o código"]
+    C --> S["Cadastra variável,<br/>environments e secrets"]
+    S --> R["Comenta os próximos passos<br/>e fecha a issue"]
+```
+
+**Você faz:**
+
+1. Prepara a AWS para o projeto novo (buckets, roles, chave KMS e domínio do DataZone), porque o formulário pede esses valores.
+2. Abre uma issue pelo modelo **Clonar este repositório** e preenche os campos.
+
+**O workflow `clone.yml` faz sozinho, em menos de um minuto:**
+
+1. Confere se quem abriu é dono, membro ou colaborador e se o título começa com `[clone]`.
+2. Valida os campos. Com erro, comenta o motivo e não cria nada.
+3. Apaga os valores dos secrets do texto da issue.
+4. Grava os dados do projeto no `config.yaml`.
+5. Cria o repositório privado, desliga o Actions nele e copia o código.
+6. Cadastra a variável `AWS_REGION`, os environments e os 8 secrets.
+7. Comenta o link e os próximos passos, e fecha a issue.
+
+**Depois você** confere a role da AWS, liga o Actions e roda o `deploy` ([Depois do clone](#depois-do-clone)).
+
 ## Antes de começar (uma vez)
 
 1. **Issues habilitadas:** *Settings → General → Features → Issues*.

@@ -7,6 +7,14 @@ Comandos em PowerShell. Troque tudo que estiver entre `< >`.
 
 ## Começar a partir deste repositório
 
+Há duas formas de criar a cópia:
+
+- **Por issue:** o repositório novo já nasce com o `config.yaml`, os environments e os secrets. Prepare a AWS antes
+  (passos 3 e 4) e siga o [CLONE_POR_ISSUE.md](CLONE_POR_ISSUE.md). Os passos 1, 5 e 6 deste guia ficam feitos.
+- **Manual:** os comandos abaixo e depois todos os passos.
+
+### Cópia manual
+
 Se você está copiando o projeto de um repositório que já existe, baixe o código e descarte o histórico e o vínculo
 com o repositório antigo:
 

@@ -9,7 +9,8 @@ Para configurar e rodar, siga o **[passo a passo](docs/COMO_EXECUTAR.md)**. Ele 
 e repositório GitHub: nenhum valor de uma conta específica fica no código.
 
 Para criar uma **cópia deste repositório** com outro nome, [abra uma issue](docs/CLONE_POR_ISSUE.md) pelo modelo
-*Clonar este repositório*.
+*Clonar este repositório*. A automação cria um repositório privado, grava o `config.yaml` e cadastra a variável,
+os environments e os secrets do GitHub Actions com os valores informados no formulário.
 
 ## O fluxo
 

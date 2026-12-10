@@ -89,6 +89,7 @@ No GitHub, em 10/12/2026:
 | Issue com valores inválidos | recusada, com o motivo no comentário |
 | Issue válida sem o `CLONE_TOKEN` | parou avisando que falta o secret |
 | Issue válida com o `CLONE_TOKEN` | repositório privado criado, Actions desligado, só o `config.yaml` diferente |
+| Issue com as variáveis do Actions (dados fictícios) | variável, 8 secrets e 2 environments criados, restritos à `main`; valores apagados da issue e ausentes do log |
 
 ## 2. Testes na AWS
 
@@ -153,6 +154,7 @@ Ambiente montado do zero em `sa-east-1`, com **uma única conta AWS** fazendo o 
 
 ## 4. O que não é testado
 
+- Deploy a partir de um repositório criado por issue.
 - Acesso entre duas contas AWS diferentes.
 - Aprovação manual antes do `apply`.
 - Os bloqueios por `lifecycle precondition` do Terraform (as mesmas regras são testadas pelo OPA).
