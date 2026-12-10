@@ -1,0 +1,66 @@
+name: Clonar este repositório
+description: Cria um repositório novo (privado) com uma cópia deste, já configurada.
+title: "[clone] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Mantenha o `[clone]` no início do título. Só dono, membros e colaboradores disparam a automação.
+
+        **Atenção:** o que você escrever aqui fica visível para quem pode ver este repositório (se for público, para qualquer pessoa).
+        Não informe conta AWS, bucket, senha, chave ou token: eles são cadastrados depois, como secrets do novo repositório.
+  - type: input
+    id: repo_name
+    attributes:
+      label: Nome do novo repositório
+      description: Letras, números, ponto, hífen e sublinhado (até 100 caracteres).
+      placeholder: datazone-vendas
+    validations:
+      required: true
+  - type: input
+    id: project
+    attributes:
+      label: Nome do projeto
+      description: "Prefixo das roles, da chave KMS e do state. 3 a 30: minúsculas, números e hífen, começando por letra. Diferente do atual."
+      placeholder: datazone-vendas
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Ambiente
+      description: "2 a 20: minúsculas, números e hífen, começando por letra."
+      placeholder: prod
+    validations:
+      required: true
+  - type: input
+    id: region
+    attributes:
+      label: Região AWS
+      placeholder: sa-east-1
+    validations:
+      required: true
+  - type: input
+    id: database
+    attributes:
+      label: Nome do database Glue
+      description: "Minúsculas, números e sublinhado, começando por letra."
+      placeholder: comercial_vendas
+    validations:
+      required: true
+  - type: input
+    id: owner
+    attributes:
+      label: Equipe dona (tag owner)
+      description: Letras, números, ponto, hífen e sublinhado, sem espaços.
+      placeholder: squad-dados
+    validations:
+      required: true
+  - type: input
+    id: cost_center
+    attributes:
+      label: Centro de custo (tag cost-center)
+      description: Letras, números e hífen.
+      placeholder: "1234"
+    validations:
+      required: true

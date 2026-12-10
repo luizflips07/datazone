@@ -8,6 +8,9 @@ na conta central de governança. Tudo acontece dentro do próprio pipeline: sem 
 Para configurar e rodar, siga o **[passo a passo](docs/COMO_EXECUTAR.md)**. Ele parte do zero, em qualquer conta AWS
 e repositório GitHub: nenhum valor de uma conta específica fica no código.
 
+Para criar uma **cópia deste repositório** com outro nome, [abra uma issue](docs/CLONE_POR_ISSUE.md) pelo modelo
+*Clonar este repositório*.
+
 ## O fluxo
 
 ```mermaid
@@ -117,7 +120,9 @@ Todos os campos de `metadata` e o `comment` de cada coluna são obrigatórios. A
 | `infra/governance/` | role de sync na conta de governança (aplicado à mão) |
 | `policy/` | regras de metadados e os testes delas |
 | `scripts/datazone_sync.py` | dispara e acompanha o data source run |
-| `tests/` | testes do script |
+| `tests/` | testes dos scripts |
+| `.github/workflows/clone.yml` | cria uma cópia do repositório a partir de uma issue |
+| `docs/CLONE_POR_ISSUE.md` | [como clonar por issue](docs/CLONE_POR_ISSUE.md) |
 | `testes/` | scripts que executam todos os testes (locais e na AWS) |
 | `docs/COMO_EXECUTAR.md` | passo a passo |
 | `docs/CRIAR_DOMINIO_PROJETO.md` | [criação manual do domínio e do projeto no DataZone](docs/CRIAR_DOMINIO_PROJETO.md) |
