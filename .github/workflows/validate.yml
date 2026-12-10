@@ -1,0 +1,54 @@
+name: validate
+
+# Estágio 1. Roda nos PRs e é reaproveitado pelo deploy (workflow_call). Não usa credencial AWS.
+on:
+  pull_request:
+    paths: ["infra/**", "policy/**", "scripts/**", "tests/**", "config.yaml"]
+  workflow_call: {}
+
+permissions:
+  contents: read
+
+jobs:
+  scripts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -r requirements-dev.txt
+      - run: ruff check scripts tests
+      - run: pytest -q
+
+  metadados:
+    name: metadados obrigatórios (OPA/conftest)
+    runs-on: ubuntu-latest
+    env:
+      CONFTEST: docker run --rm -v ${{ github.workspace }}:/project openpolicyagent/conftest:v0.56.0
+    steps:
+      - uses: actions/checkout@v4
+      - name: Testes das políticas
+        run: $CONFTEST verify --policy policy
+      - name: Tabelas
+        run: $CONFTEST test --parser hcl2 --policy policy $(ls infra/producer/*.tf)
+
+  terraform:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        stack: [producer, governance, github_oidc]
+    defaults:
+      run:
+        working-directory: infra/${{ matrix.stack }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with: { terraform_version: "1.11.4" }
+      - run: terraform fmt -check -recursive ..
+      - run: terraform init -backend=false
+      - run: terraform validate
+      - name: Checkov (IaC security)
+        uses: bridgecrewio/checkov-action@v12
+        with:
+          directory: infra/${{ matrix.stack }}
+          framework: terraform

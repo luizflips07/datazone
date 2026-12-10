@@ -1,0 +1,109 @@
+name: deploy
+
+# validar -> apply -> sync-datazone. Cada estágio só roda se o anterior passou.
+# O deploy só fica verde se o data source run do DataZone terminar com SUCCESS.
+on:
+  push:
+    branches: [main]
+    paths: ["infra/producer/**", "infra/modules/**", "config.yaml"]
+  # Execução manual: Actions > deploy > Run workflow (branch main). Ver docs/COMO_EXECUTAR.md
+  workflow_dispatch:
+    inputs:
+      modo:
+        description: "completo = validar, apply e sync | plan = só mostra o que mudaria | sync = só publica no DataZone"
+        type: choice
+        required: true
+        default: completo
+        options: [completo, plan, sync]
+
+run-name: deploy (${{ inputs.modo || 'push' }})
+
+# OIDC: sem chaves de acesso de longa duração
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # 1) fmt, validate, OPA/conftest (metadados obrigatórios) e testes
+  validar:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/validate.yml
+
+  # 2) Cria/atualiza as tabelas no Glue Data Catalog da conta produtora
+  apply:
+    needs: validar
+    if: inputs.modo != 'sync' # no push, inputs.modo é vazio: roda tudo
+    runs-on: ubuntu-latest
+    environment: producer-prod # aprovação manual configurada no environment
+    env:
+      TF_VAR_data_bucket: ${{ secrets.DATA_BUCKET }}
+    defaults:
+      run:
+        working-directory: infra/producer
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.PRODUCER_DEPLOY_ROLE_ARN }}
+          mask-aws-account-id: true
+          aws-region: ${{ vars.AWS_REGION }}
+      - uses: hashicorp/setup-terraform@v3
+        with: { terraform_version: "1.11.4", terraform_wrapper: false }
+      - name: Init (state no S3, lock nativo, criptografia com a CMK)
+        env:
+          KMS_KEY_ARN: ${{ secrets.TFSTATE_KMS_KEY_ARN }}
+        run: |
+          PROJECT=$(sed -n 's/^project:[[:space:]]*\([A-Za-z0-9_-]*\).*/\1/p' ../../config.yaml)
+          terraform init \
+            -backend-config="bucket=${{ secrets.TFSTATE_BUCKET }}" \
+            -backend-config="key=$PROJECT/producer.tfstate" \
+            -backend-config="region=${{ vars.AWS_REGION }}" \
+            -backend-config="use_lockfile=true" \
+            -backend-config="encrypt=true" \
+            -backend-config="kms_key_id=$KMS_KEY_ARN"
+      - run: terraform plan -out=tfplan
+      - if: inputs.modo != 'plan'
+        run: terraform apply tfplan
+
+  # 3) Assume a role da governança, dispara o data source run e espera o resultado.
+  #    Idempotente: reexecutar o pipeline é a retentativa.
+  sync-datazone:
+    needs: [validar, apply]
+    # Depois de um apply com sucesso (menos no modo plan), ou direto no modo sync.
+    # !cancelled() é necessário para o job poder rodar quando o apply foi pulado.
+    if: >-
+      !cancelled() && needs.validar.result == 'success' &&
+      ((needs.apply.result == 'success' && inputs.modo != 'plan') ||
+      (needs.apply.result == 'skipped' && inputs.modo == 'sync'))
+    runs-on: ubuntu-latest
+    environment: datazone-sync
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install boto3 pyyaml
+      - name: Credencial da produtora (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.PRODUCER_SYNC_ROLE_ARN }}
+          mask-aws-account-id: true
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: sts:AssumeRole na conta de governança
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.DATAZONE_SYNC_ROLE_ARN }}
+          mask-aws-account-id: true
+          aws-region: ${{ vars.AWS_REGION }}
+          role-chaining: true
+          role-skip-session-tagging: true
+          role-duration-seconds: 3600
+      - name: StartDataSourceRun + polling
+        run: python scripts/datazone_sync.py
+        env:
+          DATAZONE_DOMAIN_ID: ${{ secrets.DATAZONE_DOMAIN_ID }}
+          DATAZONE_DATA_SOURCE_ID: ${{ secrets.DATAZONE_DATA_SOURCE_ID }}

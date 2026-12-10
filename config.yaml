@@ -1,0 +1,18 @@
+# Configuração global (lida pelo Terraform via yamldecode).
+# Sem contas, ARNs, IDs ou buckets reais: esses vêm de secrets do GitHub (docs/COMO_EXECUTAR.md).
+project: datazone-paraguai
+environment: prod
+region: sa-east-1
+
+glue:
+  database: paraguai_vendas
+  data_bucket: "meu-datalake-paraguai-001" # exemplo: o valor real vem do secret DATA_BUCKET do GitHub
+
+sync:
+  timeout_seconds: 900  # tempo máximo esperando o data source run
+  poll_seconds: 15
+
+tags:
+  owner: squad-dados
+  cost-center: "1234"
+  data-classification: confidential
