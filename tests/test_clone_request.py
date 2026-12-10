@@ -1,3 +1,4 @@
+import json
 import re
 import sys
 from pathlib import Path
@@ -8,6 +9,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
+import clone_configure as cc  # noqa: E402
 import clone_request as cr  # noqa: E402
 
 GOOD = {
@@ -18,10 +20,18 @@ GOOD = {
     cr.DATABASE_FIELD: "comercial_vendas",
     cr.OWNER_FIELD: "squad-comercial",
     cr.COST_FIELD: "9876",
+    "TFSTATE_BUCKET": "empresa-state",
+    "DATA_BUCKET": "empresa-dados",
+    "PRODUCER_DEPLOY_ROLE_ARN": "arn:aws:iam::123456789012:role/gha-datazone-vendas-producer",
+    "TFSTATE_KMS_KEY_ARN": "arn:aws:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000000",
+    "PRODUCER_SYNC_ROLE_ARN": "arn:aws:iam::123456789012:role/gha-datazone-vendas-sync",
+    "DATAZONE_SYNC_ROLE_ARN": "arn:aws:iam::123456789012:role/datazone-vendas-datazone-sync",
+    "DATAZONE_DOMAIN_ID": "dzd-abc123def456",
+    "DATAZONE_DATA_SOURCE_ID": "pendente",
 }
 KEYS = {"name": cr.NAME_FIELD, "project": cr.PROJECT_FIELD, "environment": cr.ENVIRONMENT_FIELD,
         "region": cr.REGION_FIELD, "database": cr.DATABASE_FIELD, "owner": cr.OWNER_FIELD,
-        "cost": cr.COST_FIELD}
+        "cost": cr.COST_FIELD} | {name: name for name in cr.SECRETS}
 FORM = ROOT / ".github" / "ISSUE_TEMPLATE" / "clonar-repositorio.yml"
 
 
@@ -50,6 +60,12 @@ def test_reads_all_required_fields():
     {"database": ""}, {"database": "com-hifen"}, {"database": "1vendas"},
     {"owner": ""}, {"owner": "squad dados"}, {"owner": 'x"\nregion: y'},
     {"cost": ""}, {"cost": "$(id)"}, {"cost": "_No response_"},
+    *[{name: ""} for name in cr.SECRETS],
+    {"TFSTATE_BUCKET": "s3://empresa"}, {"DATA_BUCKET": "Maiuscula"},
+    {"PRODUCER_DEPLOY_ROLE_ARN": "gha-role"}, {"PRODUCER_SYNC_ROLE_ARN": "arn:aws:iam::123:role/x"},
+    {"DATAZONE_SYNC_ROLE_ARN": "arn:aws:iam::123456789012:user/x"},
+    {"TFSTATE_KMS_KEY_ARN": "alias/datazone"}, {"DATAZONE_DOMAIN_ID": "meu-dominio"},
+    {"DATAZONE_DATA_SOURCE_ID": "$(id)"},
 ])
 def test_rejects_missing_or_invalid_values(changes):
     with pytest.raises(ValueError):
@@ -87,7 +103,6 @@ def test_main_writes_the_values_into_the_copy(tmp_path, monkeypatch):
 
     text = answer.read_text(encoding="utf-8")
     assert "https://github.com/dono/novo-repo" in text
-    assert 'gh variable set AWS_REGION --repo dono/novo-repo --body "us-east-1"' in text
     assert "gh secret set DATAZONE_DATA_SOURCE_ID --repo dono/novo-repo --env datazone-sync" in text
 
 
@@ -99,11 +114,70 @@ def test_project_stays_unquoted_for_the_deploy_workflow(tmp_path):
     assert 'cost-center: "9876"' in updated
 
 
-def test_reply_lists_every_secret_the_pipeline_uses():
+def test_form_covers_every_secret_and_variable_the_pipeline_uses():
     workflow = (ROOT / ".github" / "workflows" / "deploy.yml").read_text(encoding="utf-8")
-    used = {part.split("}")[0].strip() for part in workflow.split("secrets.")[1:]}
-    text = cr.reply("dono", GOOD)
-    assert used and all(f"gh secret set {name} " in text for name in used)
+    assert set(re.findall(r"secrets\.([A-Z_]+)", workflow)) == set(cr.SECRETS)
+    assert set(re.findall(r"vars\.([A-Z_]+)", workflow)) == set(cr.settings(GOOD)["variables"])
+
+
+def test_each_secret_goes_to_the_environment_that_reads_it():
+    jobs = yaml.safe_load((ROOT / ".github" / "workflows" / "deploy.yml").read_text(encoding="utf-8"))["jobs"]
+    for job in jobs.values():
+        for name in re.findall(r"secrets\.([A-Z_]+)", str(job)):
+            assert cr.SECRETS[name] in (None, job.get("environment")), name
+
+
+def test_secret_values_never_leave_the_settings_file(tmp_path, monkeypatch, capsys):
+    root = _repo(tmp_path)
+    files = {name: tmp_path / name for name in ("REPLY_FILE", "REDACTED_FILE", "SETTINGS_FILE", "GITHUB_OUTPUT")}
+    for name, path in files.items():
+        monkeypatch.setenv(name, str(path))
+    event = tmp_path / "event.json"
+    event.write_text(json.dumps({"issue": {"body": _body(DATAZONE_DATA_SOURCE_ID="abc123xyz")}}), encoding="utf-8")
+    monkeypatch.delenv("ISSUE_BODY", raising=False)
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(event))
+    monkeypatch.setenv("ROOT_PATH", str(root))
+    assert cr.main() == 0
+
+    values = [GOOD[name] for name in cr.SECRETS if name != "DATAZONE_DATA_SOURCE_ID"] + ["abc123xyz"]
+    public = capsys.readouterr().out + "".join(
+        files[name].read_text(encoding="utf-8") for name in ("REPLY_FILE", "REDACTED_FILE", "GITHUB_OUTPUT"))
+    public += (root / "config.yaml").read_text(encoding="utf-8")
+    assert [value for value in values if value in public] == []
+    redacted = files["REDACTED_FILE"].read_text(encoding="utf-8")
+    assert redacted.count(cr.REDACTED) == len(cr.SECRETS) and "datazone-vendas" in redacted
+    saved = json.loads(files["SETTINGS_FILE"].read_text(encoding="utf-8"))
+    assert [s["value"] for s in saved["secrets"]] == values
+
+
+def test_configure_registers_everything_without_values_in_the_arguments():
+    calls = []
+    cc.configure("dono/novo", cr.settings(GOOD), run=lambda args, stdin=None: calls.append((args, stdin)) or True)
+    assert (["variable", "set", "AWS_REGION", "--repo", "dono/novo"], "us-east-1") in calls
+    secrets = {args[2]: (args, stdin) for args, stdin in calls if args[:2] == ["secret", "set"]}
+    assert set(secrets) == set(cr.SECRETS)
+    for name, (args, stdin) in secrets.items():
+        assert stdin == GOOD[name] and GOOD[name] not in args
+        assert (args[-2:] == ["--env", cr.SECRETS[name]]) == bool(cr.SECRETS[name])
+    # os environments existem antes dos secrets deles
+    first_secret = next(i for i, (args, _) in enumerate(calls) if args[:2] == ["secret", "set"])
+    assert sum("environments/" in " ".join(args) for args, _ in calls[:first_secret]) == 4
+
+
+def test_configure_falls_back_when_the_plan_has_no_branch_policy():
+    calls = []
+
+    def run(args, stdin=None):
+        calls.append(args)
+        return "--input" not in args  # o PUT com restrição de branch é recusado
+
+    cc.configure("dono/novo", cr.settings(GOOD), run=run)
+    assert ["api", "--method", "PUT", "repos/dono/novo/environments/producer-prod"] in calls
+
+
+def test_configure_stops_and_names_what_failed():
+    with pytest.raises(cc.ConfigureError, match="DATA_BUCKET"):
+        cc.configure("dono/novo", cr.settings(GOOD), run=lambda args, stdin=None: "DATA_BUCKET" not in args)
 
 
 @pytest.mark.parametrize("body", [_body(project="projeto-de-origem"), _body(region="x"), ""])

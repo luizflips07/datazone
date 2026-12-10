@@ -7,8 +7,9 @@ body:
       value: |
         Mantenha o `[clone]` no início do título. Só dono, membros e colaboradores disparam a automação.
 
-        **Atenção:** o que você escrever aqui fica visível para quem pode ver este repositório (se for público, para qualquer pessoa).
-        Não informe conta AWS, bucket, senha, chave ou token: eles são cadastrados depois, como secrets do novo repositório.
+        **Atenção:** o que você escrever aqui fica visível para quem pode ver este repositório (se for público, para qualquer pessoa),
+        inclusive o número da conta AWS que aparece nos ARNs. A automação apaga esses valores do texto da issue,
+        mas o histórico de edições continua visível. **Nunca informe senha, chave de acesso ou token.**
   - type: input
     id: repo_name
     attributes:
@@ -62,5 +63,74 @@ body:
       label: Centro de custo (tag cost-center)
       description: Letras, números e hífen.
       placeholder: "1234"
+    validations:
+      required: true
+  - type: markdown
+    attributes:
+      value: |
+        ## Variáveis do GitHub Actions
+        São cadastradas automaticamente no novo repositório. `AWS_REGION` vem do campo *Região AWS*.
+  - type: input
+    id: tfstate_bucket
+    attributes:
+      label: TFSTATE_BUCKET
+      description: "Bucket do state do Terraform, já criado. Sem s3://"
+      placeholder: "empresa-terraform-state"
+    validations:
+      required: true
+  - type: input
+    id: data_bucket
+    attributes:
+      label: DATA_BUCKET
+      description: "Bucket dos dados das tabelas. Sem s3://"
+      placeholder: "empresa-datalake"
+    validations:
+      required: true
+  - type: input
+    id: producer_deploy_role
+    attributes:
+      label: PRODUCER_DEPLOY_ROLE_ARN
+      description: "Output producer_role_arn de infra/github_oidc."
+      placeholder: "arn:aws:iam::123456789012:role/gha-datazone-vendas-producer"
+    validations:
+      required: true
+  - type: input
+    id: kms_key
+    attributes:
+      label: TFSTATE_KMS_KEY_ARN
+      description: "Output kms_key_arn de infra/github_oidc."
+      placeholder: "arn:aws:kms:sa-east-1:123456789012:key/00000000-0000-0000-0000-000000000000"
+    validations:
+      required: true
+  - type: input
+    id: producer_sync_role
+    attributes:
+      label: PRODUCER_SYNC_ROLE_ARN
+      description: "Output sync_role_arn de infra/github_oidc."
+      placeholder: "arn:aws:iam::123456789012:role/gha-datazone-vendas-sync"
+    validations:
+      required: true
+  - type: input
+    id: datazone_sync_role
+    attributes:
+      label: DATAZONE_SYNC_ROLE_ARN
+      description: "Output sync_role_arn de infra/governance."
+      placeholder: "arn:aws:iam::123456789012:role/datazone-vendas-datazone-sync"
+    validations:
+      required: true
+  - type: input
+    id: domain_id
+    attributes:
+      label: DATAZONE_DOMAIN_ID
+      description: "ID do domínio do DataZone."
+      placeholder: "dzd-xxxxxxxxxxxxxx"
+    validations:
+      required: true
+  - type: input
+    id: data_source_id
+    attributes:
+      label: DATAZONE_DATA_SOURCE_ID
+      description: "ID do data source. Ele só pode ser criado depois do primeiro deploy: até lá, escreva pendente."
+      placeholder: "pendente"
     validations:
       required: true

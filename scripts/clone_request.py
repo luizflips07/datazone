@@ -1,12 +1,16 @@
 """Atende o pedido de clone (modelo de issue clonar-repositorio.yml).
 
-Lê ISSUE_BODY, valida os campos obrigatórios e grava no config.yaml da CÓPIA:
+Lê o corpo da issue, valida os campos obrigatórios e grava no config.yaml da CÓPIA:
   project, environment, region, glue.database, tags.owner e tags.cost-center.
-Escreve `repo_name`/`project` em GITHUB_OUTPUT e, em REPLY_FILE, a resposta da issue com os
-próximos passos. Só biblioteca padrão: roda no runner sem instalar nada.
+Escreve `repo_name`/`project` em GITHUB_OUTPUT e mais três arquivos:
+  SETTINGS_FILE  variável e secrets que o clone_configure.py cadastra no repositório novo
+  REDACTED_FILE  corpo da issue sem os valores dos secrets
+  REPLY_FILE     resposta da issue com os próximos passos
+Os valores dos secrets nunca são impressos. Só biblioteca padrão: roda no runner sem instalar nada.
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 import sys
@@ -21,6 +25,22 @@ DATABASE_FIELD = "Nome do database Glue"
 OWNER_FIELD = "Equipe dona (tag owner)"
 COST_FIELD = "Centro de custo (tag cost-center)"
 
+BUCKET = (r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]", "nome de bucket, sem s3://")
+ROLE_ARN = (r"arn:aws[a-z-]*:iam::\d{12}:role/[A-Za-z0-9+=,.@_/-]+", "arn:aws:iam::<conta>:role/<nome>")
+
+# secrets do deploy.yml: nome -> environment (None = do repositório). O label do formulário é o próprio nome
+SECRETS = {
+    "TFSTATE_BUCKET": None,
+    "DATA_BUCKET": None,
+    "PRODUCER_DEPLOY_ROLE_ARN": "producer-prod",
+    "TFSTATE_KMS_KEY_ARN": "producer-prod",
+    "PRODUCER_SYNC_ROLE_ARN": "datazone-sync",
+    "DATAZONE_SYNC_ROLE_ARN": "datazone-sync",
+    "DATAZONE_DOMAIN_ID": "datazone-sync",
+    "DATAZONE_DATA_SOURCE_ID": "datazone-sync",
+}
+REDACTED = "(removido pela automação)"
+
 RULES = {
     NAME_FIELD: (r"(?!\.+$)[A-Za-z0-9._-]{1,100}", "letras, números, ponto, hífen e sublinhado"),
     # vira nome de role IAM (limite de 64 caracteres) e pasta no bucket de state
@@ -30,6 +50,15 @@ RULES = {
     DATABASE_FIELD: (r"[a-z][a-z0-9_]{0,62}", "minúsculas, números e '_', começando por letra"),
     OWNER_FIELD: (r"[A-Za-z0-9._-]{2,50}", "2 a 50: letras, números, ponto, hífen e sublinhado"),
     COST_FIELD: (r"[A-Za-z0-9-]{1,30}", "letras, números e '-'"),
+    "TFSTATE_BUCKET": BUCKET,
+    "DATA_BUCKET": BUCKET,
+    "PRODUCER_DEPLOY_ROLE_ARN": ROLE_ARN,
+    "TFSTATE_KMS_KEY_ARN": (r"arn:aws[a-z-]*:kms:[a-z0-9-]+:\d{12}:key/[A-Za-z0-9-]+",
+                            "arn:aws:kms:<região>:<conta>:key/<id>"),
+    "PRODUCER_SYNC_ROLE_ARN": ROLE_ARN,
+    "DATAZONE_SYNC_ROLE_ARN": ROLE_ARN,
+    "DATAZONE_DOMAIN_ID": (r"dzd[-_][A-Za-z0-9]{4,40}", "ID do domínio, começa com dzd"),
+    "DATAZONE_DATA_SOURCE_ID": (r"[A-Za-z0-9_-]{4,40}", "ID do data source, ou pendente"),
 }
 
 # campo -> chave no config.yaml (cada chave aparece uma única vez no arquivo)
@@ -99,21 +128,44 @@ def apply_config(config: str, values: dict[str, str]) -> str:
     return config
 
 
-def reply(owner: str, values: dict[str, str]) -> str:
-    """Resposta da issue: o que ainda falta fazer no repositório novo."""
-    name, region = values[NAME_FIELD], values[REGION_FIELD]
-    repo = f"{owner}/{name}"
-    environments = {
-        "producer-prod": ["PRODUCER_DEPLOY_ROLE_ARN", "TFSTATE_KMS_KEY_ARN"],
-        "datazone-sync": ["PRODUCER_SYNC_ROLE_ARN", "DATAZONE_SYNC_ROLE_ARN",
-                          "DATAZONE_DOMAIN_ID", "DATAZONE_DATA_SOURCE_ID"],
+def settings(values: dict[str, str]) -> dict:
+    """O que será cadastrado no repositório novo."""
+    return {
+        "variables": {"AWS_REGION": values[REGION_FIELD]},
+        "secrets": [{"name": name, "environment": environment, "value": values[name]}
+                    for name, environment in SECRETS.items()],
     }
-    commands = [f'gh variable set AWS_REGION --repo {repo} --body "{region}"',
-                f"gh secret set TFSTATE_BUCKET --repo {repo}",
-                f"gh secret set DATA_BUCKET --repo {repo}"]
-    for environment, secrets in environments.items():
-        commands += [f"gh secret set {secret} --repo {repo} --env {environment}" for secret in secrets]
+
+
+def redact(body: str) -> str:
+    """Troca a resposta de cada secret no corpo da issue."""
+    out, hide = [], False
+    for line in body.splitlines():
+        if line.strip().startswith("###"):
+            hide = line.strip().removeprefix("###").strip() in SECRETS
+        elif hide and line.strip():
+            line = REDACTED
+        out.append(line)
+    return "\n".join(out) + "\n"
+
+
+def reply(owner: str, values: dict[str, str]) -> str:
+    """Resposta da issue: o que foi feito e o que ainda falta. Não contém valores de secrets."""
+    name = values[NAME_FIELD]
+    repo = f"{owner}/{name}"
     rows = "\n".join(f"| `{key}` | `{values[label]}` |" for label, key in CONFIG_KEYS.items())
+    registered = "\n".join(f"| `{secret}` | {environment or 'repositório'} |"
+                           for secret, environment in SECRETS.items())
+    pending = ""
+    if values["DATAZONE_DATA_SOURCE_ID"] == "pendente":
+        pending = f"""
+O `DATAZONE_DATA_SOURCE_ID` ficou como `pendente`: o primeiro deploy cria o database e falha no sync.
+Depois crie o data source, cadastre o ID e rode o modo `sync`:
+
+```powershell
+gh secret set DATAZONE_DATA_SOURCE_ID --repo {repo} --env datazone-sync
+```
+"""
     return f"""Repositório criado: https://github.com/{repo} (privado, com o GitHub Actions desligado).
 
 Valores gravados no `config.yaml` da cópia:
@@ -122,24 +174,28 @@ Valores gravados no `config.yaml` da cópia:
 |---|---|
 {rows}
 
+Cadastrados no GitHub Actions da cópia: a variável `AWS_REGION` e os secrets abaixo.
+
+| Secret | Onde |
+|---|---|
+{registered}
+
 ### Próximos passos
 
-1. Preparar a AWS e criar os environments `producer-prod` e `datazone-sync`: siga o
-   [COMO_EXECUTAR.md](https://github.com/{repo}/blob/main/docs/COMO_EXECUTAR.md).
-2. Cadastrar a variável e os secrets. Cada `gh secret set` pede o valor sem mostrá-lo:
-
-```powershell
-{chr(10).join(commands)}
-```
-
-3. Ligar o Actions em https://github.com/{repo}/settings/actions e disparar o workflow `deploy`.
-"""
+1. Conferir se a role do GitHub aceita o repositório novo (passo 4 do
+   [COMO_EXECUTAR.md](https://github.com/{repo}/blob/main/docs/COMO_EXECUTAR.md)).
+2. Ligar o Actions em https://github.com/{repo}/settings/actions e disparar o workflow `deploy`.
+{pending}"""
 
 
 def main() -> int:
     root = Path(os.environ.get("ROOT_PATH", "."))
+    body = _issue_body()
+    redacted_file = os.environ.get("REDACTED_FILE")
+    if redacted_file:  # antes de validar: um pedido recusado também é apagado da issue
+        Path(redacted_file).write_text(redact(body), encoding="utf-8")
     try:
-        values = parse(os.environ.get("ISSUE_BODY", ""))
+        values = parse(body)
         config = root / "config.yaml"
         updated = apply_config(config.read_bytes().decode("utf-8"), values)
     except ValueError as exc:
@@ -149,11 +205,24 @@ def main() -> int:
     config.write_bytes(updated.encode("utf-8"))
     name, project = values[NAME_FIELD], values[PROJECT_FIELD]
     _append("GITHUB_OUTPUT", f"repo_name={name}\nproject={project}\n")
+    settings_file = os.environ.get("SETTINGS_FILE")
+    if settings_file:
+        Path(settings_file).write_text(json.dumps(settings(values)), encoding="utf-8")
     reply_file = os.environ.get("REPLY_FILE")
     if reply_file:
         Path(reply_file).write_text(reply(os.environ.get("OWNER", "<dono>"), values), encoding="utf-8")
     print(f"repositório={name} project={project}")
     return 0
+
+
+def _issue_body() -> str:
+    """No runner o corpo vem do arquivo do evento: em variável de ambiente o log o imprimiria."""
+    if "ISSUE_BODY" in os.environ:
+        return os.environ["ISSUE_BODY"]
+    event = os.environ.get("GITHUB_EVENT_PATH")
+    if not event:
+        return ""
+    return json.loads(Path(event).read_text(encoding="utf-8"))["issue"]["body"] or ""
 
 
 def _append(variable: str, text: str) -> None:

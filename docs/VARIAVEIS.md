@@ -180,7 +180,9 @@ Um secret cadastrado no environment errado chega **vazio** ao job.
 
 | Nome | Tipo | Onde fica | O que é | Valor aceito |
 |---|---|---|---|---|
-| `CLONE_TOKEN` | secret | repositório de origem | Token que cria o repositório novo | Token pessoal do GitHub: *fine-grained* com Administration, Contents e Workflows (leitura e escrita), ou *classic* com `repo` e `workflow` |
+| `CLONE_TOKEN` | secret | repositório de origem | Token que cria e configura o repositório novo | Token pessoal do GitHub: *fine-grained* com Administration, Contents, Workflows, Secrets, Variables e Environments (leitura e escrita), ou *classic* com `repo` e `workflow` |
+
+No repositório criado por issue, todas as variáveis e secrets da tabela acima são cadastrados automaticamente.
 
 Os campos do formulário da issue e as regras de cada um estão em [CLONE_POR_ISSUE.md](CLONE_POR_ISSUE.md).
 

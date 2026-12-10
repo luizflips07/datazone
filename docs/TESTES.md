@@ -77,7 +77,9 @@ então é normal ver linhas `FAIL` na saída deles.
 | Issue escrita sem o formulário | erro |
 | Mesmo `project` do repositório de origem | erro, sem alterar nada |
 | `project` gravado sem aspas | o `deploy.yml` consegue ler o nome |
-| Resposta da issue | lista todos os secrets que o `deploy.yml` usa |
+| Formulário e `deploy.yml` | todo secret e variável usado pelo pipeline é pedido e vai para o environment certo |
+| Valores dos secrets | não aparecem no log, na resposta nem no texto da issue |
+| Configuração do repositório novo | cria environments e secrets, sem valores na linha de comando; falha indica o item |
 | Formulário | pede todos os campos como obrigatórios |
 
 No GitHub, em 10/12/2026:
