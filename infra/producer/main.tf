@@ -1,4 +1,4 @@
-# Conta produtora (Paraguai): database e tabelas do Glue Data Catalog.
+# Conta produtora: database e tabelas do Glue Data Catalog.
 # Uma tabela = um arquivo tabela_<nome>.tf nesta pasta, usando o módulo ../modules/glue_table.
 terraform {
   required_version = ">= 1.11" # use_lockfile (lock nativo no S3)
@@ -36,7 +36,7 @@ resource "aws_glue_catalog_database" "this" {
 
   lifecycle {
     precondition {
-      condition     = local.data_bucket != "meu-datalake-paraguai-001"
+      condition     = local.data_bucket != "exemplo-datalake-000"
       error_message = "Defina o bucket de dados: secret DATA_BUCKET no GitHub (ou -var=\"data_bucket=...\")."
     }
   }

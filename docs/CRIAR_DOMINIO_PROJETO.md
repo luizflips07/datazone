@@ -35,7 +35,7 @@ Os passos A1 a A3 seguem o guia oficial da AWS. A4 e os nomes dos botões podem 
 
 1. Abra <https://console.aws.amazon.com/datazone> e escolha a região no topo da tela.
 2. Clique em **Create domain**.
-3. Preencha **Name** (não pode ser alterado depois), por exemplo `datazone-paraguai`.
+3. Preencha **Name** (não pode ser alterado depois), por exemplo `catalogo-dados`.
 4. Em **Service access**, deixe o console criar a role de execução do domínio.
 5. Marque **Quick setup**. Ele cria as roles necessárias, um bucket S3, um projeto administrativo e habilita o blueprint de data lake.
 6. Clique em **Create domain**.
@@ -57,7 +57,7 @@ Anote o ARN da **Glue Manage Access role**: o data source usa essa role para ler
 
 1. Na página do domínio, clique em **Open data portal**.
 2. Clique em **Create Project**.
-3. Preencha **Name** (ex.: `produtor-paraguai`) e **Description**.
+3. Preencha **Name** (ex.: `produtor`) e **Description**.
 4. Clique em **Create project**.
 
 O ID do projeto aparece no endereço (URL) da página do projeto.
@@ -65,7 +65,7 @@ O ID do projeto aparece no endereço (URL) da página do projeto.
 ### A4. Criar o ambiente do projeto
 
 1. Dentro do projeto, vá em **Environments** e crie um **environment profile** com o blueprint **DefaultDataLake**, na conta produtora e na região.
-2. Crie um **environment** usando esse profile, por exemplo `paraguai-lake`.
+2. Crie um **environment** usando esse profile, por exemplo `lake-produtor`.
 3. Espere o status ficar **Active** (leva alguns minutos).
 
 Agora volte ao [passo a passo](COMO_EXECUTAR.md#3-criar-a-role-de-sync-conta-de-governança), a partir do passo 3.
@@ -103,7 +103,7 @@ Espere uns 15 segundos antes do próximo bloco, para a role ficar disponível.
 ### B3. Criar o domínio
 
 ```powershell
-$DOMINIO = aws datazone create-domain --region $REGIAO --name datazone-paraguai --domain-execution-role "arn:aws:iam::${CONTA}:role/datazone-domain-execution" --query id --output text
+$DOMINIO = aws datazone create-domain --region $REGIAO --name catalogo-dados --domain-execution-role "arn:aws:iam::${CONTA}:role/datazone-domain-execution" --query id --output text
 "ID do dominio: $DOMINIO"
 ```
 
@@ -135,7 +135,7 @@ aws datazone put-environment-blueprint-configuration --region $REGIAO --domain-i
 ### B6. Criar o projeto
 
 ```powershell
-$PROJETO = aws datazone create-project --region $REGIAO --domain-identifier $DOMINIO --name produtor-paraguai --query id --output text
+$PROJETO = aws datazone create-project --region $REGIAO --domain-identifier $DOMINIO --name produtor --query id --output text
 "ID do projeto: $PROJETO"
 ```
 
@@ -143,7 +143,7 @@ $PROJETO = aws datazone create-project --region $REGIAO --domain-identifier $DOM
 
 ```powershell
 $PERFIL = aws datazone create-environment-profile --region $REGIAO --domain-identifier $DOMINIO --project-identifier $PROJETO --environment-blueprint-identifier $BLUEPRINT --name datalake --aws-account-id $CONTA --aws-account-region $REGIAO --query id --output text
-$AMBIENTE = aws datazone create-environment --region $REGIAO --domain-identifier $DOMINIO --project-identifier $PROJETO --environment-profile-identifier $PERFIL --name paraguai-lake --query id --output text
+$AMBIENTE = aws datazone create-environment --region $REGIAO --domain-identifier $DOMINIO --project-identifier $PROJETO --environment-profile-identifier $PERFIL --name lake-produtor --query id --output text
 "ID do ambiente: $AMBIENTE"
 ```
 
@@ -161,7 +161,7 @@ Faça este bloco só **depois** que o primeiro deploy criar o database no Glue. 
 `glue.database` do `config.yaml`.
 
 ```powershell
-$DATABASE = "paraguai_vendas"
+$DATABASE = "vendas_db"
 @"
 {"glueRunConfiguration":{"dataAccessRole":"arn:aws:iam::${CONTA}:role/$ROLE_ACESSO","relationalFilterConfigurations":[{"databaseName":"$DATABASE","filterExpressions":[{"type":"INCLUDE","expression":"*"}]}]}}
 "@ | Set-Content "$PASTA\data-source.json" -Encoding ascii

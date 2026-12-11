@@ -6,7 +6,7 @@ module "tabela_vendas" {
   location      = "s3://${local.data_bucket}/vendas/"
 
   metadata = {
-    description    = "Vendas realizadas no Paraguai, uma linha por pedido"
+    description    = "Vendas realizadas, uma linha por pedido"
     owner          = "squad-dados"
     domain         = "comercial"
     classification = "confidential"
@@ -15,7 +15,7 @@ module "tabela_vendas" {
   columns = [
     { name = "id_pedido", type = "string", comment = "Identificador único do pedido" },
     { name = "id_cliente", type = "string", comment = "Identificador do cliente" },
-    { name = "valor_total", type = "decimal(18,2)", comment = "Valor total em guaranis" },
+    { name = "valor_total", type = "decimal(18,2)", comment = "Valor total do pedido" },
     { name = "criado_em", type = "timestamp", comment = "Data e hora do pedido (UTC)" },
   ]
 

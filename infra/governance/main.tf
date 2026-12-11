@@ -29,7 +29,7 @@ data "aws_partition" "current" {}
 
 variable "producer_account_id" {
   type        = string
-  description = "Conta AWS produtora (Paraguai)"
+  description = "Conta AWS produtora"
   validation {
     condition     = can(regex("^[0-9]{12}$", var.producer_account_id))
     error_message = "Use os 12 dígitos da conta."

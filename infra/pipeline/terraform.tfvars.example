@@ -5,7 +5,7 @@ state_kms_key_arn       = "arn:aws:kms:sa-east-1:123456789012:key/00000000-0000-
 data_bucket             = "empresa-datalake"
 datazone_domain_id      = "dzd-xxxxxxxxxxxxxx"
 datazone_data_source_id = "xxxxxxxxxxxxxx"
-datazone_sync_role_arn  = "arn:aws:iam::123456789012:role/datazone-paraguai-datazone-sync"
+datazone_sync_role_arn  = "arn:aws:iam::123456789012:role/catalogo-dados-datazone-sync"
 
 # Cada entrada cria um pipeline. Para uma nova origem, acrescente um bloco e rode terraform apply.
 origens = {

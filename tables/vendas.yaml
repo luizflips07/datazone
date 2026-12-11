@@ -4,7 +4,7 @@
 table_name: vendas
 
 metadata:
-  description: Vendas do Paraguai, uma linha por pedido, usadas nos relatórios comerciais
+  description: Vendas, uma linha por pedido, usadas nos relatórios comerciais
   owner: squad-dados
   domain: comercial
   classification: confidential
@@ -15,6 +15,6 @@ partition_by: dt
 columns:
   - { name: id_pedido,   type: string,          comment: Identificador único do pedido }
   - { name: id_cliente,  type: string,          comment: Cliente que fez o pedido }
-  - { name: valor_total, type: "decimal(18,2)", comment: Valor total do pedido em guaranis }
+  - { name: valor_total, type: "decimal(18,2)", comment: Valor total do pedido }
   - { name: criado_em,   type: timestamp,       comment: Data e hora do pedido em UTC }
   - { name: dt,          type: string,          comment: Data da carga no formato yyyy-MM-dd }

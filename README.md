@@ -1,6 +1,6 @@
 # Terraform → Glue Data Catalog → Amazon DataZone
 
-Pipeline que cria tabelas no Glue Data Catalog da conta produtora (Paraguai) e publica no catálogo do Amazon DataZone,
+Pipeline que cria tabelas no Glue Data Catalog da conta produtora e publica no catálogo do Amazon DataZone,
 na conta central de governança. Tudo acontece dentro do próprio pipeline: sem SNS, SQS, Lambda ou Scheduler.
 
 **O deploy só fica verde se a sincronização com o DataZone terminar com sucesso.**
@@ -20,7 +20,7 @@ os environments e os secrets do GitHub Actions com os valores informados no form
 
 ```mermaid
 flowchart LR
-    subgraph P["Conta AWS Paraguai (produtora) · sa-east-1"]
+    subgraph P["Conta AWS produtora · sa-east-1"]
         V["1. validar"] -->|ok| A["2. apply"]
         A -->|cria ou atualiza| G[("Glue Data Catalog")]
         A -->|ok| S["3. sync-datazone"]

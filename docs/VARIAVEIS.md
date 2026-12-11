@@ -35,7 +35,7 @@ Arquivo na raiz, versionado no Git. **Não coloque aqui** contas, ARNs, IDs ou n
 | `environment` | Tag `environment` nos recursos do Glue | Texto livre, ex.: `dev`, `prod` | | `producer` |
 | `region` | Região de todos os recursos | Código de região AWS, ex.: `sa-east-1`. Deve ser **igual** à variável `AWS_REGION` do GitHub | Nome por extenso (`São Paulo`) | Terraform e script de sync |
 | `glue.database` | Nome do database criado no Glue | Minúsculas, números e `_` | `-`, espaços, acentos | `producer`, `github_oidc`, `testes_aws.ps1` |
-| `glue.data_bucket` | Bucket dos dados, usado só se `data_bucket` vier vazio | Nome de bucket, sem `s3://` | O exemplo `meu-datalake-paraguai-001` é **recusado** no apply (validado) | `producer` |
+| `glue.data_bucket` | Bucket dos dados, usado só se `data_bucket` vier vazio | Nome de bucket, sem `s3://` | O exemplo `exemplo-datalake-000` é **recusado** no apply (validado) | `producer` |
 | `sync.timeout_seconds` | Tempo máximo esperando o DataZone | Número inteiro positivo, até `2100` (o job é cortado em 40 minutos) | Texto | script de sync |
 | `sync.poll_seconds` | Intervalo entre as consultas de andamento | Número positivo, menor que o timeout | Texto, negativo | script de sync |
 | `tags.*` | Tags aplicadas aos recursos AWS | Pares `chave: "valor"` | As chaves `project`, `managed-by` e `layer` são sobrescritas pelo Terraform | todos os stacks |
@@ -220,7 +220,7 @@ Aplicado pelo pipeline.
 
 | Variável | Padrão | O que faz | Valores aceitos | Não aceitos |
 |---|---|---|---|---|
-| `data_bucket` | `""` | Bucket dos dados. Vazio usa `glue.data_bucket` | nome de bucket | o exemplo `meu-datalake-paraguai-001` (validado) |
+| `data_bucket` | `""` | Bucket dos dados. Vazio usa `glue.data_bucket` | nome de bucket | o exemplo `exemplo-datalake-000` (validado) |
 
 `local.cfg` é o `config.yaml` lido; `local.data_bucket` é o bucket que vale depois da regra acima.
 
