@@ -1,0 +1,25 @@
+version: 0.2
+
+# Estágio Validar do pipeline da estrutura. Não acessa recursos do projeto.
+env:
+  shell: bash
+  variables:
+    TERRAFORM_VERSION: "1.11.4"
+    CONFTEST_VERSION: "0.56.0"
+
+phases:
+  install:
+    runtime-versions:
+      python: 3.12
+    commands:
+      - pip install -q -r requirements-dev.txt checkov
+      - bash pipeline/instalar.sh terraform conftest
+  build:
+    commands:
+      - ruff check scripts tests
+      - pytest -q
+      - conftest verify --policy policy
+      - conftest test --parser hcl2 --policy policy infra/producer/*.tf
+      - terraform fmt -check -recursive infra
+      - for stack in producer governance github_oidc pipeline; do (cd infra/$stack && terraform init -backend=false -input=false && terraform validate) || exit 1; done
+      - checkov -d infra --framework terraform --quiet --compact

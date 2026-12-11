@@ -85,7 +85,7 @@ try {
         New-Item -ItemType Directory $copia | Out-Null
         Copy-Item config.yaml $copia
         Copy-Item infra $copia -Recurse
-        foreach ($stack in "producer", "governance", "github_oidc") {
+        foreach ($stack in "producer", "governance", "github_oidc", "pipeline") {
             Invoke-Teste "terraform validate ($stack)" {
                 $dir = Join-Path $copia "infra\$stack"
                 if (Test-Path "$dir\.terraform") { Remove-Item "$dir\.terraform" -Recurse -Force }

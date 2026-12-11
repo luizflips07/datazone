@@ -2,11 +2,10 @@ name: deploy
 
 # validar -> apply -> sync-datazone. Cada estágio só roda se o anterior passou.
 # O deploy só fica verde se o data source run do DataZone terminar com SUCCESS.
+#
+# O push na main agora é tratado pelo CodePipeline (infra/pipeline). Este workflow ficou só para
+# execução manual: Actions > deploy > Run workflow (branch main). Ver docs/CODEPIPELINE.md
 on:
-  push:
-    branches: [main]
-    paths: ["infra/producer/**", "infra/modules/**", "config.yaml"]
-  # Execução manual: Actions > deploy > Run workflow (branch main). Ver docs/COMO_EXECUTAR.md
   workflow_dispatch:
     inputs:
       modo:

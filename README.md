@@ -12,6 +12,10 @@ Para criar uma **cópia deste repositório** com outro nome, [abra uma issue](do
 *Clonar este repositório*. A automação cria um repositório privado, grava o `config.yaml` e cadastra a variável,
 os environments e os secrets do GitHub Actions com os valores informados no formulário.
 
+> **CodePipeline:** o deploy automático agora roda no AWS CodePipeline e CodeBuild, e outros repositórios podem
+> publicar metadados no DataZone alterando `tables/*.yaml`. Veja **[docs/CODEPIPELINE.md](docs/CODEPIPELINE.md)**.
+> O fluxo abaixo, no GitHub Actions, continua disponível para execução manual.
+
 ## O fluxo
 
 ```mermaid
@@ -126,6 +130,9 @@ Todos os campos de `metadata` e o `comment` de cada coluna são obrigatórios. A
 | `docs/CLONE_POR_ISSUE.md` | [como clonar por issue](docs/CLONE_POR_ISSUE.md) |
 | `testes/` | scripts que executam todos os testes (locais e na AWS) |
 | `docs/COMO_EXECUTAR.md` | passo a passo |
+| `docs/CODEPIPELINE.md` | [pipelines na AWS, padrão do arquivo de tabela e instalação](docs/CODEPIPELINE.md) |
+| `infra/pipeline/`, `pipeline/` | Terraform do CodePipeline e os buildspecs |
+| `scripts/publicar_metadados.py` | leva os metadados dos arquivos das origens aos assets |
 | `docs/VARIAVEIS.md` | [todas as variáveis, onde são criadas e os valores aceitos](docs/VARIAVEIS.md) |
 | `docs/CRIAR_DOMINIO_PROJETO.md` | [criação manual do domínio e do projeto no DataZone](docs/CRIAR_DOMINIO_PROJETO.md) |
 | `docs/TESTES.md` | [o que é testado e como rodar](docs/TESTES.md) |

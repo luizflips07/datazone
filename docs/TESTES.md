@@ -41,7 +41,7 @@ Requisitos: Python 3.12 ou mais novo e Terraform 1.11 ou mais novo. O `terraform
 | 1 | pytest | o script de sync (com a AWS simulada) e o clone por issue (detalhes abaixo) |
 | 2 | ruff | erros no código Python |
 | 3 | terraform fmt | formatação |
-| 4–6 | terraform validate | sintaxe das stacks `producer`, `governance` e `github_oidc` |
+| 4–7 | terraform validate | sintaxe das stacks `producer`, `governance`, `github_oidc` e `pipeline` |
 | 7 | Checkov | segurança do Terraform: 88 verificações passam e 3 são ignoradas de propósito (política da chave KMS) |
 | 8 | OPA: testes das políticas | 6 testes em `policy/tabelas_test.rego` |
 | 9 | OPA: tabelas do projeto | as tabelas atuais cumprem as regras |
@@ -155,6 +155,8 @@ Ambiente montado do zero em `sa-east-1`, com **uma única conta AWS** fazendo o 
 ## 4. O que não é testado
 
 - Deploy a partir de um repositório criado por issue.
+- Os pipelines no CodePipeline/CodeBuild rodando na AWS e a gravação de metadados num asset real
+  (testadas com a AWS simulada em `tests/test_publicar_metadados.py`).
 - Acesso entre duas contas AWS diferentes.
 - Aprovação manual antes do `apply`.
 - Os bloqueios por `lifecycle precondition` do Terraform (as mesmas regras são testadas pelo OPA).

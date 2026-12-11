@@ -1,0 +1,16 @@
+version: 0.2
+
+# Pipeline de um repositório de origem. ETAPA = validar | publicar (definida pelo estágio).
+# O código vem deste repositório; os arquivos tables/*.yaml, do repositório de origem.
+env:
+  shell: bash
+
+phases:
+  install:
+    runtime-versions:
+      python: 3.12
+    commands:
+      - pip install -q boto3 pyyaml
+  build:
+    commands:
+      - ORIGEM_DIR="$CODEBUILD_SRC_DIR_origem" python scripts/publicar_metadados.py "$ETAPA"

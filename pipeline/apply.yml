@@ -1,0 +1,18 @@
+version: 0.2
+
+# Cria/atualiza as tabelas Glue definidas em infra/producer.
+env:
+  shell: bash
+  variables:
+    TERRAFORM_VERSION: "1.11.4"
+
+phases:
+  install:
+    commands:
+      - bash pipeline/instalar.sh terraform
+  build:
+    commands:
+      - cd infra/producer
+      - terraform init -input=false -backend-config="bucket=$TF_STATE_BUCKET" -backend-config="key=$TF_STATE_KEY" -backend-config="region=$AWS_REGION" -backend-config="use_lockfile=true" -backend-config="encrypt=true" -backend-config="kms_key_id=$TF_STATE_KMS_KEY_ARN"
+      - terraform plan -input=false -out=tfplan
+      - terraform apply -input=false tfplan

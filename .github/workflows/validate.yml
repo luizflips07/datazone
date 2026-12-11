@@ -36,7 +36,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        stack: [producer, governance, github_oidc]
+        stack: [producer, governance, github_oidc, pipeline]
     defaults:
       run:
         working-directory: infra/${{ matrix.stack }}

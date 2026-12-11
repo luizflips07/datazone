@@ -1,4 +1,4 @@
-# Conta de Governança (DataZone): role que o pipeline da produtora assume para disparar o sync.
+# Conta de Governança (DataZone): role que o pipeline da produtora assume para sincronizar e gravar metadados.
 # Aplicada À MÃO, uma vez, com credencial da conta de governança.
 terraform {
   required_version = ">= 1.11"
@@ -11,8 +11,11 @@ terraform {
 locals {
   cfg       = yamldecode(file("${path.module}/../../config.yaml"))
   partition = data.aws_partition.current.partition
-  # Mesmo nome usado em infra/github_oidc
-  producer_sync_role = "arn:${local.partition}:iam::${var.producer_account_id}:role/gha-${local.cfg.project}-sync"
+  # Mesmos nomes usados em infra/pipeline (CodeBuild) e infra/github_oidc (GitHub Actions, execução manual)
+  producer_roles = [
+    for name in ["${local.cfg.project}-codebuild-publicar", "gha-${local.cfg.project}-sync"] :
+    "arn:${local.partition}:iam::${var.producer_account_id}:role/${name}"
+  ]
 }
 
 provider "aws" {
@@ -40,11 +43,11 @@ data "aws_iam_policy_document" "trust" {
       type        = "AWS"
       identifiers = ["arn:${local.partition}:iam::${var.producer_account_id}:root"]
     }
-    # Só a role de sync do pipeline, não a conta inteira
+    # Só as roles de sync dos pipelines, não a conta inteira
     condition {
       test     = "ArnEquals"
       variable = "aws:PrincipalArn"
-      values   = [local.producer_sync_role]
+      values   = local.producer_roles
     }
   }
 }
@@ -55,13 +58,21 @@ resource "aws_iam_role" "sync" {
   max_session_duration = 3600
 }
 
-# O IAM não oferece ARN de data source (nem de domínio) para estas duas ações: Resource precisa ser "*".
-# O limite a UM data source vem de: (1) a role ser membro apenas do projeto dono dele no DataZone;
-# (2) os IDs fixos nos secrets do environment do GitHub.
+# O IAM não oferece ARN de data source (nem de domínio) para estas ações: Resource precisa ser "*".
+# O limite vem de a role ser membro apenas dos projetos donos dos data sources no DataZone.
 data "aws_iam_policy_document" "sync" {
   statement {
-    sid       = "DataSourceRunOnly"
+    sid       = "DataSourceRun"
     actions   = ["datazone:StartDataSourceRun", "datazone:GetDataSourceRun"]
+    resources = ["*"]
+  }
+  # metadados dos arquivos tables/*.yaml gravados no asset e republicados
+  statement {
+    sid = "AssetMetadata"
+    actions = [
+      "datazone:Search", "datazone:GetAsset", "datazone:CreateAssetRevision",
+      "datazone:CreateListingChangeSet", "datazone:GetListing",
+    ]
     resources = ["*"]
   }
 }
