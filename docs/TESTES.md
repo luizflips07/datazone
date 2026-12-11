@@ -152,11 +152,22 @@ Ambiente montado do zero em `sa-east-1`, com **uma única conta AWS** fazendo o 
 | Sintaxe inválida em `tabelas_test.rego` impedia o conftest de carregar as políticas | regra de teste reescrita |
 | O DataZone não cria o data source antes de o database existir (`FAILED_CREATION`) | ordem ajustada no passo a passo; o código não mudou |
 
+## CodeBuild na AWS (11/12/2026)
+
+Estágios executados direto no CodeBuild, antes de autorizar a conexão com o GitHub:
+
+| Estágio | Resultado |
+|---|---|
+| Validar | testes, políticas e Checkov passaram |
+| Apply | nenhuma alteração |
+| SyncDataZone | tabela publicada (`unchanged=1`) |
+| Origem: PublicarDataZone | metadados gravados no asset `vendas`, revisão nova publicada |
+| Origem: execução repetida | `sem mudança`, nenhuma revisão criada |
+
 ## 4. O que não é testado
 
 - Deploy a partir de um repositório criado por issue.
-- Os pipelines no CodePipeline/CodeBuild rodando na AWS e a gravação de metadados num asset real
-  (testadas com a AWS simulada em `tests/test_publicar_metadados.py`).
+- Os pipelines disparados por push no CodePipeline (os estágios foram testados direto no CodeBuild).
 - Acesso entre duas contas AWS diferentes.
 - Aprovação manual antes do `apply`.
 - Os bloqueios por `lifecycle precondition` do Terraform (as mesmas regras são testadas pelo OPA).
