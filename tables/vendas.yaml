@@ -4,7 +4,7 @@
 table_name: vendas
 
 metadata:
-  description: Vendas, uma linha por pedido, usadas nos relatórios comerciais
+  description: Vendas, uma linha por pedido, usadas nos relatórios comerciais e financeiros
   owner: squad-dados
   domain: comercial
   classification: confidential
