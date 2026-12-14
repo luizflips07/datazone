@@ -198,13 +198,15 @@ Não usa secrets nem acessa a AWS.
 | Variável | O que faz | Valor |
 |---|---|---|
 | `CONFTEST` | Comando que roda o conftest em Docker | fixo, versão `v0.56.0` |
-| `matrix.stack` | Repete a validação do Terraform | `producer`, `governance`, `github_oidc` |
+| `matrix.stack` | Repete a validação do Terraform | `producer`, `exemplos`, `governance`, `github_oidc`, `pipeline` |
 
 ---
 
 ## 7. Terraform `infra/producer`
 
 Aplicado pelo pipeline.
+
+A stack `infra/exemplos` é aplicada **só à mão** e usa o mesmo módulo e a mesma variável `data_bucket`, que nela é obrigatória. State: `<project>/exemplos.tfstate`.
 
 ### `infra/producer/main.tf`
 

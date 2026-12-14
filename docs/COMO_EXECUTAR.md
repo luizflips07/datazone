@@ -280,6 +280,29 @@ gh run rerun <ID> --failed
 
 ---
 
+## Criar a tabela de exemplo (manual, para testes)
+
+A stack `infra/exemplos` tem a tabela `vendas`. **Nenhum pipeline aplica essa stack**: crie e apague à mão,
+depois do primeiro deploy (que cria o database). Na pasta `infra/exemplos`, com a credencial da conta produtora:
+
+```powershell
+terraform init -backend-config="bucket=<BUCKET_STATE>" -backend-config="key=<project>/exemplos.tfstate" -backend-config="region=sa-east-1" -backend-config="encrypt=true" -backend-config="use_lockfile=true" -backend-config="kms_key_id=<kms_key_arn do passo 4>"
+```
+
+```powershell
+terraform apply -var="data_bucket=<BUCKET_DADOS>"
+```
+
+Para a tabela aparecer no DataZone, rode o sync (`gh workflow run deploy.yml --ref main -f modo=sync`).
+
+Para apagar:
+
+```powershell
+terraform destroy -var="data_bucket=<BUCKET_DADOS>"
+```
+
+---
+
 ## Testar na sua máquina (sem acessar a AWS)
 
 Na raiz do projeto:
@@ -311,7 +334,7 @@ docker run --rm -v "${PWD}:/project" openpolicyagent/conftest:v0.56.0 verify --p
 ```
 
 ```powershell
-docker run --rm -v "${PWD}:/project" openpolicyagent/conftest:v0.56.0 test --parser hcl2 --policy policy infra/producer/main.tf infra/producer/tabela_vendas.tf
+docker run --rm -v "${PWD}:/project" openpolicyagent/conftest:v0.56.0 test --parser hcl2 --policy policy infra/producer/main.tf infra/exemplos/tabela_vendas.tf
 ```
 
 ### Rodar só o sync da sua máquina

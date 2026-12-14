@@ -85,7 +85,7 @@ try {
         New-Item -ItemType Directory $copia | Out-Null
         Copy-Item config.yaml $copia
         Copy-Item infra $copia -Recurse
-        foreach ($stack in "producer", "governance", "github_oidc", "pipeline") {
+        foreach ($stack in "producer", "exemplos", "governance", "github_oidc", "pipeline") {
             Invoke-Teste "terraform validate ($stack)" {
                 $dir = Join-Path $copia "infra\$stack"
                 if (Test-Path "$dir\.terraform") { Remove-Item "$dir\.terraform" -Recurse -Force }
@@ -124,6 +124,7 @@ try {
         New-Item -ItemType Directory "$area\casos" | Out-Null
         Copy-Item policy $area -Recurse
         Copy-Item infra\producer\*.tf $area
+        Copy-Item infra\exemplos\tabela_*.tf $area
 
         function Invoke-Conftest([string[]] $argumentos) {
             Push-Location $area
@@ -139,7 +140,7 @@ try {
         Invoke-Teste "OPA: tabelas do projeto" { Invoke-Conftest (@("test", "--parser", "hcl2", "--policy", "policy", "--no-color") + $tabelas) }
 
         # Casos negativos: cada tabela invalida PRECISA ser bloqueada, com a mensagem certa
-        $base = [IO.File]::ReadAllText((Join-Path $raiz "infra\producer\tabela_vendas.tf"))
+        $base = [IO.File]::ReadAllText((Join-Path $raiz "infra\exemplos\tabela_vendas.tf"))
         $casos = @(
             @{ nome = "sem owner"; arquivo = "sem_owner.tf"; mensagem = "ausente: owner"
                conteudo = $base -replace '(?m)^[ \t]*owner[ \t]*=.*\r?\n', '' },

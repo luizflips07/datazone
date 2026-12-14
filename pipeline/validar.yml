@@ -19,7 +19,7 @@ phases:
       - ruff check scripts tests
       - pytest -q
       - conftest verify --policy policy
-      - conftest test --parser hcl2 --policy policy infra/producer/*.tf
+      - conftest test --parser hcl2 --policy policy infra/producer/*.tf infra/exemplos/tabela_*.tf
       - terraform fmt -check -recursive infra
-      - for stack in producer governance github_oidc pipeline; do (cd infra/$stack && terraform init -backend=false -input=false && terraform validate) || exit 1; done
+      - for stack in producer exemplos governance github_oidc pipeline; do (cd infra/$stack && terraform init -backend=false -input=false && terraform validate) || exit 1; done
       - checkov -d infra --framework terraform --quiet --compact

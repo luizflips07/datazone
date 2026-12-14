@@ -74,6 +74,8 @@ Precisam do ambiente configurado conforme o [passo a passo](COMO_EXECUTAR.md), e
 
 > O script dispara o pipeline de verdade. O modo `completo` executa `terraform apply` no ambiente informado.
 
+Antes, [crie a tabela de exemplo](COMO_EXECUTAR.md#criar-a-tabela-de-exemplo-manual-para-testes): os testes conferem a tabela `vendas`, que o pipeline não cria.
+
 ### Executar
 
 ```powershell

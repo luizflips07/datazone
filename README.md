@@ -116,6 +116,7 @@ Todos os campos de `metadata` e o `comment` de cada coluna são obrigatórios. A
 | `.github/workflows/validate.yml` | estágio validar |
 | `.github/workflows/deploy.yml` | fluxo completo e execução manual |
 | `infra/producer/` | database e tabelas (um arquivo por tabela) |
+| `infra/exemplos/` | tabela de exemplo para testes, [criada só à mão](docs/COMO_EXECUTAR.md#criar-a-tabela-de-exemplo-manual-para-testes) |
 | `infra/modules/glue_table/` | módulo padrão de tabela |
 | `infra/github_oidc/` | OIDC, roles do pipeline e chave KMS (aplicado à mão) |
 | `infra/governance/` | role de sync na conta de governança (aplicado à mão) |

@@ -1,7 +1,7 @@
 # Exemplo. Os metadados abaixo são obrigatórios: sem eles o pipeline falha no estágio "validar".
 module "tabela_vendas" {
   source        = "../modules/glue_table"
-  database_name = aws_glue_catalog_database.this.name
+  database_name = local.cfg.glue.database
   name          = "vendas"
   location      = "s3://${local.data_bucket}/vendas/"
 

@@ -30,13 +30,13 @@ jobs:
       - name: Testes das políticas
         run: $CONFTEST verify --policy policy
       - name: Tabelas
-        run: $CONFTEST test --parser hcl2 --policy policy $(ls infra/producer/*.tf)
+        run: $CONFTEST test --parser hcl2 --policy policy $(ls infra/producer/*.tf infra/exemplos/tabela_*.tf)
 
   terraform:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        stack: [producer, governance, github_oidc, pipeline]
+        stack: [producer, exemplos, governance, github_oidc, pipeline]
     defaults:
       run:
         working-directory: infra/${{ matrix.stack }}

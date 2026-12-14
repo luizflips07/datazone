@@ -39,6 +39,8 @@ flowchart LR
 
 Rodar de novo sem mudança nos arquivos não cria revisão.
 
+O pipeline da estrutura não cria tabelas de exemplo. A `vendas` fica em `infra/exemplos` e é [criada só à mão](COMO_EXECUTAR.md#criar-a-tabela-de-exemplo-manual-para-testes): faça isso antes de usar o próprio `datazone` como origem de teste.
+
 ## Padrão do arquivo de tabela
 
 Todas as origens usam o mesmo formato:

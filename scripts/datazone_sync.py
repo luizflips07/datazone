@@ -7,11 +7,13 @@ Idempotente: cada execução inicia um run novo; assets sem mudança ficam como 
 Se já houver um run em andamento, espera e inicia o próprio, porque o anterior pode ter lido
 o catálogo antes do apply.
 
-Sai com 0 somente se o run terminar com SUCCESS, sem asset com falha e com ao menos um asset.
+Sai com 0 somente se o run terminar com SUCCESS, sem asset com falha e com ao menos um asset. Enquanto
+infra/producer não declarar nenhuma tabela, um run sem assets também vale.
 """
 from __future__ import annotations
 
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -19,6 +21,8 @@ from pathlib import Path
 import yaml
 
 RUNNING = {"REQUESTED", "RUNNING"}
+TABLE_MODULE = re.compile(r'^\s*source\s*=\s*"\.\./modules/glue_table"', re.MULTILINE)
+PRODUCER = Path(__file__).resolve().parents[1] / "infra" / "producer"
 
 
 class SyncError(Exception):
@@ -50,7 +54,11 @@ def wait_run(client, domain: str, run_id: str, deadline: float, poll: float,
         sleep(poll)
 
 
-def check(run: dict) -> str:
+def has_tables(folder: Path = PRODUCER) -> bool:
+    return any(TABLE_MODULE.search(f.read_text(encoding="utf-8")) for f in folder.glob("*.tf"))
+
+
+def check(run: dict, require_assets: bool = True) -> str:
     """Retorna o resumo do run ou levanta SyncError se a publicação não está garantida."""
     stats = run.get("runStatisticsForAssets") or {}
     counts = {k: stats.get(k, 0) for k in ("added", "updated", "unchanged", "skipped", "failed")}
@@ -61,16 +69,16 @@ def check(run: dict) -> str:
         raise SyncError(f"run terminou com {run['status']} ({summary}) {detail}".strip())
     if counts["failed"]:
         raise SyncError(f"há assets com falha ({summary})")
-    if not (counts["added"] + counts["updated"] + counts["unchanged"]):
+    if require_assets and not (counts["added"] + counts["updated"] + counts["unchanged"]):
         raise SyncError(f"nenhum asset processado ({summary}); confira o filtro do data source")
     return summary
 
 
 def sync(client, domain: str, data_source: str, timeout: float, poll: float,
-         sleep=time.sleep, clock=time.monotonic) -> str:
+         sleep=time.sleep, clock=time.monotonic, require_assets: bool = True) -> str:
     deadline = clock() + timeout
     run_id = start_run(client, domain, data_source, deadline, poll, sleep, clock)
-    return check(wait_run(client, domain, run_id, deadline, poll, sleep, clock))
+    return check(wait_run(client, domain, run_id, deadline, poll, sleep, clock), require_assets)
 
 
 def main() -> int:
@@ -88,7 +96,8 @@ def main() -> int:
                           config=Config(retries={"max_attempts": 8, "mode": "adaptive"}))
     try:
         summary = sync(client, domain, data_source,
-                       cfg["sync"]["timeout_seconds"], cfg["sync"]["poll_seconds"])
+                       cfg["sync"]["timeout_seconds"], cfg["sync"]["poll_seconds"],
+                       require_assets=has_tables())
     except (SyncError, BotoCoreError, ClientError) as exc:
         print(f"::error::sync com o DataZone falhou: {exc}")
         return 1
