@@ -189,7 +189,7 @@ def build_forms(asset: dict, table: Table, origin: str) -> list[dict]:
     common["content"] = json.dumps(content, ensure_ascii=False)
 
     # descrição por coluna: só para colunas que existem na tabela Glue
-    glue_form = forms.get("GlueTableForm")
+    glue_form = forms.get("GlueTableForm") or forms.get("GlueViewForm")  # view tem formulário próprio
     existing = {}
     if glue_form:
         existing = {c["columnName"].lower(): c["columnName"]

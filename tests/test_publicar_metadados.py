@@ -235,3 +235,12 @@ def test_view_needs_the_source_field(tmp_path):
     with pytest.raises(pm.ConfigError, match="source é obrigatório"):
         pm.load_tables(_repo(tmp_path, clientes=SIMPLE.replace("source: local\n", "")), "dynamo", "", DEFAULTS,
                        views=True)
+
+
+def test_view_assets_keep_their_columns_in_another_form():
+    glue = {"columns": [{"columnName": "id_pedido", "dataType": "string"}]}
+    asset = _asset(formsOutput=[{"formName": "GlueViewForm", "typeName": "amazon.datazone.GlueViewFormType",
+                                 "typeRevision": "12", "content": json.dumps(glue)}])
+    forms = {f["formName"]: json.loads(f["content"]) for f in pm.build_forms(asset, _table(), "loja")}
+    described = forms["ColumnBusinessMetadataForm"]["columnsBusinessMetadata"]
+    assert [c["columnIdentifier"] for c in described] == ["id_pedido"]
