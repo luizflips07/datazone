@@ -38,7 +38,7 @@ Requisitos: Python 3.12 ou mais novo e Terraform 1.11 ou mais novo. O `terraform
 
 | # | Teste | Verifica |
 |---|---|---|
-| 1 | pytest | o script de sync (com a AWS simulada) e o clone por issue (detalhes abaixo) |
+| 1 | pytest | os scripts de sync e de publicação de metadados (com a AWS simulada) |
 | 2 | ruff | erros no código Python |
 | 3 | terraform fmt | formatação |
 | 4–7 | terraform validate | sintaxe das stacks `producer`, `governance`, `github_oidc` e `pipeline` |
@@ -67,29 +67,6 @@ então é normal ver linhas `FAIL` na saída deles.
 | `SUCCESS` sem nenhum asset | erro |
 | Tempo esgotado | erro |
 | `config.yaml` tem região e tempos válidos | sucesso |
-
-### Cenários do clone por issue (`tests/test_clone_request.py`)
-
-| Cenário | Esperado |
-|---|---|
-| Todos os campos preenchidos | `config.yaml` atualizado e resposta com os próximos passos |
-| Campo vazio ou fora da regra | erro, com todos os problemas de uma vez |
-| Issue escrita sem o formulário | erro |
-| Mesmo `project` do repositório de origem | erro, sem alterar nada |
-| `project` gravado sem aspas | o `deploy.yml` consegue ler o nome |
-| Formulário e `deploy.yml` | todo secret e variável usado pelo pipeline é pedido e vai para o environment certo |
-| Valores dos secrets | não aparecem no log, na resposta nem no texto da issue |
-| Configuração do repositório novo | cria environments e secrets, sem valores na linha de comando; falha indica o item |
-| Formulário | pede todos os campos como obrigatórios |
-
-No GitHub, em 10/12/2026:
-
-| Teste | Resultado |
-|---|---|
-| Issue com valores inválidos | recusada, com o motivo no comentário |
-| Issue válida sem o `CLONE_TOKEN` | parou avisando que falta o secret |
-| Issue válida com o `CLONE_TOKEN` | repositório privado criado, Actions desligado, só o `config.yaml` diferente |
-| Issue com as variáveis do Actions (dados fictícios) | variável, 8 secrets e 2 environments criados, restritos à `main`; valores apagados da issue e ausentes do log |
 
 ## 2. Testes na AWS
 
@@ -166,7 +143,6 @@ Estágios executados direto no CodeBuild, antes de autorizar a conexão com o Gi
 
 ## 4. O que não é testado
 
-- Deploy a partir de um repositório criado por issue.
 - Os pipelines disparados por push no CodePipeline (os estágios foram testados direto no CodeBuild).
 - Acesso entre duas contas AWS diferentes.
 - Aprovação manual antes do `apply`.

@@ -176,16 +176,6 @@ gh secret set DATAZONE_DOMAIN_ID --env datazone-sync --body "<id do domínio>"
 
 Um secret cadastrado no environment errado chega **vazio** ao job.
 
-### Secret do clone por issue
-
-| Nome | Tipo | Onde fica | O que é | Valor aceito |
-|---|---|---|---|---|
-| `CLONE_TOKEN` | secret | repositório de origem | Token que cria e configura o repositório novo | Token pessoal do GitHub: *fine-grained* com Administration, Contents, Workflows, Secrets, Variables e Environments (leitura e escrita), ou *classic* com `repo` e `workflow` |
-
-No repositório criado por issue, todas as variáveis e secrets da tabela acima são cadastrados automaticamente.
-
-Os campos do formulário da issue e as regras de cada um estão em [CLONE_POR_ISSUE.md](CLONE_POR_ISSUE.md).
-
 ---
 
 ## 6. GitHub Actions (workflows)

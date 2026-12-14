@@ -8,10 +8,6 @@ na conta central de governança. Tudo acontece dentro do próprio pipeline: sem 
 Para configurar e rodar, siga o **[passo a passo](docs/COMO_EXECUTAR.md)**. Ele parte do zero, em qualquer conta AWS
 e repositório GitHub: nenhum valor de uma conta específica fica no código.
 
-Para criar uma **cópia deste repositório** com outro nome, [abra uma issue](docs/CLONE_POR_ISSUE.md) pelo modelo
-*Clonar este repositório*. A automação cria um repositório privado, grava o `config.yaml` e cadastra a variável,
-os environments e os secrets do GitHub Actions com os valores informados no formulário.
-
 > **CodePipeline:** o deploy automático agora roda no AWS CodePipeline e CodeBuild, e outros repositórios podem
 > publicar metadados no DataZone alterando `tables/*.yaml`. Veja **[docs/CODEPIPELINE.md](docs/CODEPIPELINE.md)**.
 > O fluxo abaixo, no GitHub Actions, continua disponível para execução manual.
@@ -126,8 +122,6 @@ Todos os campos de `metadata` e o `comment` de cada coluna são obrigatórios. A
 | `policy/` | regras de metadados e os testes delas |
 | `scripts/datazone_sync.py` | dispara e acompanha o data source run |
 | `tests/` | testes dos scripts |
-| `.github/workflows/clone.yml` | cria uma cópia do repositório a partir de uma issue |
-| `docs/CLONE_POR_ISSUE.md` | [como clonar por issue](docs/CLONE_POR_ISSUE.md) |
 | `testes/` | scripts que executam todos os testes (locais e na AWS) |
 | `docs/COMO_EXECUTAR.md` | passo a passo |
 | `docs/CODEPIPELINE.md` | [pipelines na AWS, padrão do arquivo de tabela e instalação](docs/CODEPIPELINE.md) |
