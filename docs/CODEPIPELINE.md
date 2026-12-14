@@ -54,12 +54,13 @@ metadata:                         # opcional: o que faltar vem do padrão da ori
   owner: squad-crm
   domain: comercial
   classification: confidential    # public, internal, confidential ou restricted
+  update_frequency: tempo_real    # tempo_real, horaria, diaria, semanal, mensal ou sob_demanda
 
 keys: [id]                        # opcional
 partition_by: uf                  # opcional
 
 columns:                          # obrigatório, ao menos uma
-  - { name: id, dynamo: S, comment: Identificador do cliente }
+  - { name: id, dynamo: S, comment: Identificador do cliente, personal_data: true }   # personal_data: opcional
   - { name: criado_em, type: timestamp, comment: Data do cadastro }
 ```
 
@@ -74,6 +75,8 @@ Campos que a origem usa para outras coisas (`source`, `streaming`) são ignorado
 | `owner`, `domain`, `classification`, `keys`, `partition_by` | texto da página do asset (*README*) |
 | `columns` | tabela de colunas no *README* |
 | `description` ou `comment` da coluna | descrição da coluna, se ela existir na tabela Glue |
+| `update_frequency` | "Frequência de atualização" no *README* |
+| `personal_data` da coluna | lista "Dados pessoais" e coluna no *README*; a descrição da coluna ganha "(dado pessoal)". Na tabela RAW, também `newimage`, `oldimage` e, se for o caso, `keys` |
 
 Com `glue_database_visao`, os metadados vão para **dois assets**: a tabela e a visão `<source>_<table_name>` desse database. As colunas do arquivo são descritas na visão; o data source precisa incluir os dois databases.
 

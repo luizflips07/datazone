@@ -244,3 +244,27 @@ def test_view_assets_keep_their_columns_in_another_form():
     forms = {f["formName"]: json.loads(f["content"]) for f in pm.build_forms(asset, _table(), "loja")}
     described = forms["ColumnBusinessMetadataForm"]["columnsBusinessMetadata"]
     assert [c["columnIdentifier"] for c in described] == ["id_pedido"]
+
+
+def test_personal_data_and_frequency_reach_the_catalog():
+    table = _table(metadata={"description": "Vendas", "update_frequency": "diaria"}, keys=["ID_Pedido"],
+                   columns=[{"name": "ID_Pedido", "comment": "Número do pedido", "personal_data": True},
+                            {"name": "total", "comment": "Valor", "personal_data": False}])
+    forms = {f["formName"]: json.loads(f["content"]) for f in pm.build_forms(_asset(), table, "loja")}
+    text = forms["AssetCommonDetailsForm"]["readMe"]
+    assert "**Frequência de atualização:** Diária" in text and "**Dados pessoais:** ID_Pedido" in text
+    [column] = forms["ColumnBusinessMetadataForm"]["columnsBusinessMetadata"]
+    assert column["description"] == "Número do pedido (dado pessoal)"
+    (_, raw), _ = pm.targets("raw", "trusted", table)
+    assert all(raw.technical[name].endswith(pm.PERSONAL_MARK) for name in ("newimage", "oldimage", "keys"))
+    assert pm.raw_columns(_table()) == pm.RAW_COLUMNS
+
+
+@pytest.mark.parametrize("extra, message", [
+    ("metadata: {update_frequency: as_vezes}", "update_frequency"),
+    ("columns: [{name: a, personal_data: talvez}]", "personal_data"),
+])
+def test_rejects_invalid_new_fields(tmp_path, extra, message):
+    text = "table_name: x\n" + ("" if extra.startswith("columns") else "columns: [{name: a}]\n") + extra
+    with pytest.raises(pm.ConfigError, match=message):
+        pm.load_tables(_repo(tmp_path, x=text), "o", "", DEFAULTS)

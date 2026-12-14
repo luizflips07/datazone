@@ -29,6 +29,9 @@ sys.path.insert(0, str(Path(__file__).parent))
 import datazone_sync as dz  # noqa: E402
 
 CLASSIFICATIONS = ("public", "internal", "confidential", "restricted")
+FREQUENCIES = {"tempo_real": "Tempo real", "horaria": "Horária", "diaria": "Diária", "semanal": "Semanal",
+               "mensal": "Mensal", "sob_demanda": "Sob demanda"}
+PERSONAL_MARK = " (dado pessoal)"
 IDENT = re.compile(r"^[a-z_][a-z0-9_]*$")
 DYNAMO_TYPES = {"S": "string", "N": "double", "BOOL": "boolean", "JSON": "string"}
 COMMON_FORM = "AssetCommonDetailsForm"
@@ -70,9 +73,10 @@ class Table:
     classification: str
     keys: list
     partition_by: str
-    columns: list  # [{"name", "type", "comment"}]
+    columns: list  # [{"name", "type", "comment", "personal": True, False ou None (não informado)}]
     view: str = ""  # tabela da visão tipada, quando a origem tem uma
     technical: dict = field(default_factory=dict)  # descrições de colunas fora do arquivo
+    frequency: str = ""
 
 
 def _text(value) -> str:
@@ -102,6 +106,10 @@ def parse_table(file: str, data, origin: str, prefix: str, defaults: dict, views
     if values["classification"] and values["classification"] not in CLASSIFICATIONS:
         errors.append(f"classification inválida: {values['classification']} (use {', '.join(CLASSIFICATIONS)})")
 
+    frequency = _text(metadata.get("update_frequency"))
+    if frequency and frequency not in FREQUENCIES:
+        errors.append(f"update_frequency inválida: {frequency} (use {', '.join(FREQUENCIES)})")
+
     columns, seen = [], set()
     raw_columns = data.get("columns")
     if not isinstance(raw_columns, list) or not raw_columns:
@@ -117,7 +125,10 @@ def parse_table(file: str, data, origin: str, prefix: str, defaults: dict, views
         seen.add(name.lower())
         kind = _text(column.get("type")) or DYNAMO_TYPES.get(_text(column.get("dynamo")), "")
         comment = _text(column.get("description")) or _text(column.get("comment"))
-        columns.append({"name": name, "type": kind, "comment": comment})
+        personal = column.get("personal_data")
+        if personal is not None and not isinstance(personal, bool):
+            errors.append(f"coluna {name}: personal_data deve ser true ou false")
+        columns.append({"name": name, "type": kind, "comment": comment, "personal": personal})
 
     view = ""
     if views:
@@ -131,7 +142,7 @@ def parse_table(file: str, data, origin: str, prefix: str, defaults: dict, views
         file=file, glue_table=glue_table, view=view,
         description=(_text(metadata.get("description")) or f"Tabela {table_name} da origem {origin}")[:2048],
         keys=[_text(k) for k in data.get("keys") or []],
-        partition_by=_text(data.get("partition_by")), columns=columns, **values)
+        partition_by=_text(data.get("partition_by")), columns=columns, frequency=frequency, **values)
 
 
 def load_tables(root: Path, origin: str, prefix: str, defaults: dict, views: bool = False) -> list[Table]:
@@ -165,12 +176,19 @@ def readme(table: Table, origin: str) -> str:
         f"- **Classificação:** {table.classification}",
         f"- **Origem:** {origin} (`{table.file}`)",
     ]
+    if table.frequency:
+        lines.append(f"- **Frequência de atualização:** {FREQUENCIES[table.frequency]}")
+    if any(c["personal"] is not None for c in table.columns):
+        names = [c["name"] for c in table.columns if c["personal"]]
+        lines.append(f"- **Dados pessoais:** {', '.join(names) or 'nenhum'}")
     if table.keys:
         lines.append(f"- **Chave:** {', '.join(table.keys)}")
     if table.partition_by:
         lines.append(f"- **Particionada por:** {table.partition_by}")
-    lines += ["", "| Coluna | Tipo | Descrição |", "|---|---|---|"]
-    lines += [f"| {c['name']} | {c['type']} | {c['comment'].replace('|', '/')} |" for c in table.columns]
+    lines += ["", "| Coluna | Tipo | Dado pessoal | Descrição |", "|---|---|---|---|"]
+    mark = {True: "sim", False: "não", None: "-"}
+    lines += [f"| {c['name']} | {c['type']} | {mark[c['personal']]} | {c['comment'].replace('|', '/')} |"
+              for c in table.columns]
     return "\n".join(lines)[:10240]
 
 
@@ -194,7 +212,8 @@ def build_forms(asset: dict, table: Table, origin: str) -> list[dict]:
     if glue_form:
         existing = {c["columnName"].lower(): c["columnName"]
                     for c in json.loads(glue_form["content"]).get("columns", [])}
-    comments = table.technical | {c["name"].lower(): c["comment"] for c in table.columns if c["comment"]}
+    comments = table.technical | {c["name"].lower(): c["comment"] + (PERSONAL_MARK if c["personal"] else "")
+                                  for c in table.columns if c["comment"]}
     described = [{"columnIdentifier": existing[name], "description": text}
                  for name, text in comments.items() if name in existing]
     if described:
@@ -300,11 +319,20 @@ def _env(name: str) -> str:
     return value
 
 
+def raw_columns(table: Table) -> dict:
+    """No RAW o item vem inteiro em JSON: essas colunas carregam o dado pessoal da tabela."""
+    personal = {c["name"].lower() for c in table.columns if c["personal"]}
+    marked = ["newimage", "oldimage"] if personal else []
+    if personal & {k.lower() for k in table.keys}:
+        marked.append("keys")
+    return RAW_COLUMNS | {name: RAW_COLUMNS[name] + PERSONAL_MARK for name in marked}
+
+
 def targets(database: str, view_database: str, table: Table) -> list[tuple[str, Table]]:
     """Assets que recebem os metadados: a tabela e, se a origem tiver, a visão tipada."""
     if not view_database:
         return [(database, table)]
-    return [(database, replace(table, technical=RAW_COLUMNS)),
+    return [(database, replace(table, technical=raw_columns(table))),
             (view_database, replace(table, glue_table=table.view, technical=VIEW_COLUMNS))]
 
 
