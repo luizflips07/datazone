@@ -206,3 +206,32 @@ def test_validate_command_needs_no_aws(tmp_path, monkeypatch):
     assert pm.main(["validar"]) == 0
     monkeypatch.delenv("PADRAO_OWNER")
     assert pm.main(["validar"]) == 1
+
+
+def test_column_description_field_is_accepted(tmp_path):
+    text = SIMPLE.replace("dynamo: S }", "dynamo: S, description: Chave do cliente }")
+    assert text != SIMPLE
+    [table] = pm.load_tables(_repo(tmp_path, clientes=text), "dynamo", "", DEFAULTS)
+    assert table.columns[0]["comment"] == "Chave do cliente"
+
+
+def test_view_gets_the_file_columns_and_raw_gets_the_envelope(tmp_path):
+    [table] = pm.load_tables(_repo(tmp_path, clientes=SIMPLE), "dynamo", "dynamodb_", DEFAULTS,
+                             views=True)
+    (raw_db, raw), (view_db, view) = pm.targets("raw", "trusted", table)
+    assert (raw_db, raw.glue_table, view_db, view.glue_table) == ("raw", "dynamodb_clientes", "trusted",
+                                                                   "local_clientes")
+    assert "newimage" in raw.technical and "_changed_at" in view.technical
+    glue = {"columns": [{"columnName": "eventid"}, {"columnName": "_changed_at"}]}
+    asset = _asset(formsOutput=[{"formName": "GlueTableForm", "typeName": "t", "typeRevision": "1",
+                                 "content": json.dumps(glue)}])
+    forms = {f["formName"]: json.loads(f["content"]) for f in pm.build_forms(asset, raw, "dynamo")}
+    described = forms["ColumnBusinessMetadataForm"]["columnsBusinessMetadata"]
+    assert [c["columnIdentifier"] for c in described] == ["eventid"]
+    assert pm.targets("raw", "", table) == [("raw", table)]
+
+
+def test_view_needs_the_source_field(tmp_path):
+    with pytest.raises(pm.ConfigError, match="source é obrigatório"):
+        pm.load_tables(_repo(tmp_path, clientes=SIMPLE.replace("source: local\n", "")), "dynamo", "", DEFAULTS,
+                       views=True)

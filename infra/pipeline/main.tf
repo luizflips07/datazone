@@ -47,7 +47,7 @@ locals {
     for name, o in var.origens : "origem-${name}" => {
       role      = "publicar"
       buildspec = "pipeline/origem.yml"
-      env = {
+      env = merge(o.glue_database_visao == "" ? {} : { GLUE_DATABASE_VISAO = o.glue_database_visao }, {
         ORIGEM_NOME             = name
         GLUE_DATABASE           = o.glue_database
         GLUE_REGIAO             = o.glue_regiao != "" ? o.glue_regiao : local.region
@@ -59,7 +59,7 @@ locals {
         DATAZONE_PROJECT_ID     = o.datazone_project_id
         DATAZONE_DATA_SOURCE_ID = o.datazone_data_source_id
         DATAZONE_SYNC_ROLE_ARN  = var.datazone_sync_role_arn
-      }
+      })
     }
   }
   projects = merge(local.base_projects, local.origin_projects)
@@ -67,7 +67,7 @@ locals {
   # tabelas Glue que o CodeBuild de publicação precisa enxergar
   glue_read = distinct(flatten([
     for o in values(var.origens) : [
-      for suffix in ["catalog", "database/${o.glue_database}", "table/${o.glue_database}/*"] :
+      for suffix in flatten(["catalog", [for db in compact([o.glue_database, o.glue_database_visao]) : ["database/${db}", "table/${db}/*"]]]) :
       "${local.arn}:glue:${o.glue_regiao != "" ? o.glue_regiao : local.region}:${local.account}:${suffix}"
     ]
   ]))

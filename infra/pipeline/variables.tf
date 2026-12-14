@@ -53,6 +53,7 @@ variable "origens" {
     repositorio             = string
     branch                  = optional(string, "main")
     glue_database           = string
+    glue_database_visao     = optional(string, "") # visões tipadas (ex.: trusted)
     glue_regiao             = optional(string, "")
     tabela_prefixo          = optional(string, "")
     datazone_project_id     = string

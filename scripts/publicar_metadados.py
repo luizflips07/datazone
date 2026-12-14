@@ -19,7 +19,7 @@ import os
 import re
 import sys
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import yaml
@@ -33,6 +33,27 @@ IDENT = re.compile(r"^[a-z_][a-z0-9_]*$")
 DYNAMO_TYPES = {"S": "string", "N": "double", "BOOL": "boolean", "JSON": "string"}
 COMMON_FORM = "AssetCommonDetailsForm"
 COLUMN_FORM = "ColumnBusinessMetadataForm"
+
+# Origens com visão (CDC): colunas técnicas, que o arquivo da tabela não lista
+RAW_COLUMNS = {
+    "eventid": "Identificador único do evento de alteração no stream",
+    "eventname": "Tipo da alteração: INSERT, MODIFY ou REMOVE",
+    "keys": "Chave primária do item alterado, em formato JSON do DynamoDB",
+    "newimage": "Item completo depois da alteração, em formato JSON do DynamoDB",
+    "oldimage": "Item completo antes da alteração, em formato JSON do DynamoDB",
+    "sequencenumber": "Número de sequência do evento dentro do stream",
+    "approximatecreationdatetime": "Momento aproximado da alteração, em segundos desde 1970",
+    "sizebytes": "Tamanho em bytes do registro de alteração no stream",
+    "_source": "Nome da fonte que gravou o registro na camada RAW",
+    "_table": "Nome da tabela de origem do registro na camada RAW",
+    "_ingested_at": "Data e hora em que o registro foi gravado na camada RAW",
+    "dt": "Data da gravação do arquivo na camada RAW (partição)",
+    "hh": "Hora da gravação do arquivo na camada RAW (partição)",
+}
+VIEW_COLUMNS = {
+    "_changed_at": "Data e hora da última alteração do registro na origem, em UTC",
+    "_sequence": "Número de sequência do evento que gerou a versão atual da linha",
+}
 
 
 class ConfigError(Exception):
@@ -50,13 +71,15 @@ class Table:
     keys: list
     partition_by: str
     columns: list  # [{"name", "type", "comment"}]
+    view: str = ""  # tabela da visão tipada, quando a origem tem uma
+    technical: dict = field(default_factory=dict)  # descrições de colunas fora do arquivo
 
 
 def _text(value) -> str:
     return str(value).strip() if value is not None else ""
 
 
-def parse_table(file: str, data, origin: str, prefix: str, defaults: dict) -> Table:
+def parse_table(file: str, data, origin: str, prefix: str, defaults: dict, views: bool = False) -> Table:
     """Aplica o padrão do arquivo de configuração. Levanta ConfigError com todos os problemas."""
     if not isinstance(data, dict):
         raise ConfigError(f"{file}: o arquivo precisa ser um mapa YAML")
@@ -93,18 +116,25 @@ def parse_table(file: str, data, origin: str, prefix: str, defaults: dict) -> Ta
             errors.append(f"coluna duplicada: {name}")
         seen.add(name.lower())
         kind = _text(column.get("type")) or DYNAMO_TYPES.get(_text(column.get("dynamo")), "")
-        columns.append({"name": name, "type": kind, "comment": _text(column.get("comment"))})
+        comment = _text(column.get("description")) or _text(column.get("comment"))
+        columns.append({"name": name, "type": kind, "comment": comment})
+
+    view = ""
+    if views:
+        view = f"{_text(data.get('source'))}_{table_name}".replace("-", "_").lower()
+        if not _text(data.get("source")) or not IDENT.match(view):
+            errors.append("source é obrigatório para montar o nome da visão")
 
     if errors:
         raise ConfigError(f"{file}: " + "; ".join(errors))
     return Table(
-        file=file, glue_table=glue_table,
+        file=file, glue_table=glue_table, view=view,
         description=(_text(metadata.get("description")) or f"Tabela {table_name} da origem {origin}")[:2048],
         keys=[_text(k) for k in data.get("keys") or []],
         partition_by=_text(data.get("partition_by")), columns=columns, **values)
 
 
-def load_tables(root: Path, origin: str, prefix: str, defaults: dict) -> list[Table]:
+def load_tables(root: Path, origin: str, prefix: str, defaults: dict, views: bool = False) -> list[Table]:
     """Lê só tables/*.yaml: subpastas (como _examples) ficam de fora."""
     files = sorted((root / "tables").glob("*.yaml"))
     if not files:
@@ -114,7 +144,7 @@ def load_tables(root: Path, origin: str, prefix: str, defaults: dict) -> list[Ta
         name = f"tables/{path.name}"
         try:
             data = yaml.safe_load(path.read_text(encoding="utf-8"))
-            tables.append(parse_table(name, data, origin, prefix, defaults))
+            tables.append(parse_table(name, data, origin, prefix, defaults, views))
         except yaml.YAMLError as exc:
             errors.append(f"{name}: YAML inválido ({exc.__class__.__name__})")
         except ConfigError as exc:
@@ -164,8 +194,9 @@ def build_forms(asset: dict, table: Table, origin: str) -> list[dict]:
     if glue_form:
         existing = {c["columnName"].lower(): c["columnName"]
                     for c in json.loads(glue_form["content"]).get("columns", [])}
-    described = [{"columnIdentifier": existing[c["name"].lower()], "description": c["comment"]}
-                 for c in table.columns if c["comment"] and c["name"].lower() in existing]
+    comments = table.technical | {c["name"].lower(): c["comment"] for c in table.columns if c["comment"]}
+    described = [{"columnIdentifier": existing[name], "description": text}
+                 for name, text in comments.items() if name in existing]
     if described:
         form = forms.setdefault(COLUMN_FORM, {
             "formName": COLUMN_FORM, "typeIdentifier": "amazon.datazone.ColumnBusinessMetadataFormType"})
@@ -269,6 +300,14 @@ def _env(name: str) -> str:
     return value
 
 
+def targets(database: str, view_database: str, table: Table) -> list[tuple[str, Table]]:
+    """Assets que recebem os metadados: a tabela e, se a origem tiver, a visão tipada."""
+    if not view_database:
+        return [(database, table)]
+    return [(database, replace(table, technical=RAW_COLUMNS)),
+            (view_database, replace(table, glue_table=table.view, technical=VIEW_COLUMNS))]
+
+
 def publish(tables: list[Table], origin: str) -> None:
     import boto3
 
@@ -277,14 +316,18 @@ def publish(tables: list[Table], origin: str) -> None:
     domain, project = _env("DATAZONE_DOMAIN_ID"), _env("DATAZONE_PROJECT_ID")
     data_source, role = _env("DATAZONE_DATA_SOURCE_ID"), _env("DATAZONE_SYNC_ROLE_ARN")
     glue = boto3.client("glue", region_name=os.environ.get("GLUE_REGIAO") or cfg["region"])
-    wait_glue_tables(glue, database, tables, float(os.environ.get("ESPERA_GLUE_SEGUNDOS") or 1800))
+    view_database = os.environ.get("GLUE_DATABASE_VISAO", "").strip()
+    timeout = float(os.environ.get("ESPERA_GLUE_SEGUNDOS") or 1800)
+    wait_glue_tables(glue, database, tables, timeout)
+    if view_database:
+        wait_glue_tables(glue, view_database, [replace(t, glue_table=t.view) for t in tables], timeout)
 
     client = datazone_client(cfg["region"], role)
     summary = dz.sync(client, domain, data_source, cfg["sync"]["timeout_seconds"], cfg["sync"]["poll_seconds"])
     print(f"data source executado ({summary})")
-    for table in tables:
-        asset_id = find_asset(client, domain, project, database, table.glue_table)
-        print(f"{table.glue_table}: {update_asset(client, domain, asset_id, table, origin)}", flush=True)
+    for name, table in (item for t in tables for item in targets(database, view_database, t)):
+        asset_id = find_asset(client, domain, project, name, table.glue_table)
+        print(f"{name}.{table.glue_table}: {update_asset(client, domain, asset_id, table, origin)}", flush=True)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -297,7 +340,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         origin = _env("ORIGEM_NOME")
         defaults = {key: os.environ.get(f"PADRAO_{key.upper()}", "") for key in ("owner", "domain", "classification")}
-        tables = load_tables(Path(_env("ORIGEM_DIR")), origin, os.environ.get("TABELA_PREFIXO", ""), defaults)
+        views = bool(os.environ.get("GLUE_DATABASE_VISAO", "").strip())
+        tables = load_tables(Path(_env("ORIGEM_DIR")), origin, os.environ.get("TABELA_PREFIXO", ""), defaults, views)
         print(f"{len(tables)} arquivo(s) válido(s): {', '.join(t.glue_table for t in tables)}")
         if argv == ["publicar"]:
             publish(tables, origin)

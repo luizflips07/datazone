@@ -73,7 +73,9 @@ Campos que a origem usa para outras coisas (`source`, `streaming`) são ignorado
 | `metadata.description` | descrição e resumo |
 | `owner`, `domain`, `classification`, `keys`, `partition_by` | texto da página do asset (*README*) |
 | `columns` | tabela de colunas no *README* |
-| `comment` da coluna | descrição da coluna, se ela existir na tabela Glue |
+| `description` ou `comment` da coluna | descrição da coluna, se ela existir na tabela Glue |
+
+Com `glue_database_visao`, os metadados vão para **dois assets**: a tabela e a visão `<source>_<table_name>` desse database. As colunas do arquivo são descritas na visão; o data source precisa incluir os dois databases.
 
 Na tabela RAW do `extract_dynamodb2`, as colunas do Glue são as do envelope CDC, e não as do arquivo. Por isso
 as colunas do arquivo aparecem no *README* do asset.
