@@ -268,3 +268,10 @@ def test_rejects_invalid_new_fields(tmp_path, extra, message):
     text = "table_name: x\n" + ("" if extra.startswith("columns") else "columns: [{name: a}]\n") + extra
     with pytest.raises(pm.ConfigError, match=message):
         pm.load_tables(_repo(tmp_path, x=text), "o", "", DEFAULTS)
+
+
+def test_without_a_sync_role_uses_the_current_credentials(monkeypatch):
+    calls = []
+    monkeypatch.setattr(boto3, "client", lambda service, **kwargs: calls.append((service, sorted(kwargs))))
+    pm.datazone_client("sa-east-1", "")
+    assert calls == [("datazone", ["config", "region_name"])]

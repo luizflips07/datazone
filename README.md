@@ -125,6 +125,7 @@ Todos os campos de `metadata` e o `comment` de cada coluna são obrigatórios. A
 | `tests/` | testes dos scripts |
 | `testes/` | scripts que executam todos os testes (locais e na AWS) |
 | `docs/COMO_EXECUTAR.md` | passo a passo |
+| `docs/CRIACAO_MANUAL.md` | [criar toda a estrutura à mão, com o porquê de cada passo](docs/CRIACAO_MANUAL.md) |
 | `docs/CODEPIPELINE.md` | [pipelines na AWS, padrão do arquivo de tabela e instalação](docs/CODEPIPELINE.md) |
 | `infra/pipeline/`, `pipeline/` | Terraform do CodePipeline e os buildspecs |
 | `scripts/publicar_metadados.py` | leva os metadados dos arquivos das origens aos assets |

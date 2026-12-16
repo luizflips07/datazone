@@ -10,7 +10,8 @@ Variáveis de ambiente (definidas pelo Terraform em infra/pipeline):
   GLUE_DATABASE, GLUE_REGIAO         onde a origem cria as tabelas
   TABELA_PREFIXO                     tabela Glue = glue_table do arquivo, ou <prefixo><table_name>
   PADRAO_OWNER, PADRAO_DOMAIN, PADRAO_CLASSIFICATION   usados quando o arquivo não informa
-  DATAZONE_DOMAIN_ID, DATAZONE_PROJECT_ID, DATAZONE_DATA_SOURCE_ID, DATAZONE_SYNC_ROLE_ARN
+  DATAZONE_DOMAIN_ID, DATAZONE_PROJECT_ID, DATAZONE_DATA_SOURCE_ID
+  DATAZONE_SYNC_ROLE_ARN             vazio = usa a sua credencial (execução manual, sem pipeline)
 """
 from __future__ import annotations
 
@@ -300,13 +301,16 @@ def wait_glue_tables(glue, database: str, tables: list[Table], timeout: float, p
 
 
 def datazone_client(region: str, role_arn: str):
-    """Assume a role da conta de governança."""
+    """Assume a role da conta de governança. Sem role (execução manual), usa a credencial atual."""
     import boto3
     from botocore.config import Config
 
+    config = Config(retries={"max_attempts": 8, "mode": "adaptive"})
+    if not role_arn:
+        return boto3.client("datazone", region_name=region, config=config)
     credentials = boto3.client("sts", region_name=region).assume_role(
         RoleArn=role_arn, RoleSessionName="datazone-metadados", DurationSeconds=3600)["Credentials"]
-    return boto3.client("datazone", region_name=region, config=Config(retries={"max_attempts": 8, "mode": "adaptive"}),
+    return boto3.client("datazone", region_name=region, config=config,
                         aws_access_key_id=credentials["AccessKeyId"],
                         aws_secret_access_key=credentials["SecretAccessKey"],
                         aws_session_token=credentials["SessionToken"])
@@ -342,7 +346,7 @@ def publish(tables: list[Table], origin: str) -> None:
     cfg = dz.yamldecode_config()
     database = _env("GLUE_DATABASE")
     domain, project = _env("DATAZONE_DOMAIN_ID"), _env("DATAZONE_PROJECT_ID")
-    data_source, role = _env("DATAZONE_DATA_SOURCE_ID"), _env("DATAZONE_SYNC_ROLE_ARN")
+    data_source, role = _env("DATAZONE_DATA_SOURCE_ID"), os.environ.get("DATAZONE_SYNC_ROLE_ARN", "").strip()
     glue = boto3.client("glue", region_name=os.environ.get("GLUE_REGIAO") or cfg["region"])
     view_database = os.environ.get("GLUE_DATABASE_VISAO", "").strip()
     timeout = float(os.environ.get("ESPERA_GLUE_SEGUNDOS") or 1800)

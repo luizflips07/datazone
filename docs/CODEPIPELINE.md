@@ -83,6 +83,8 @@ Com `glue_database_visao`, os metadados vão para **dois assets**: a tabela e a 
 Na tabela RAW do `extract_dynamodb2`, as colunas do Glue são as do envelope CDC, e não as do arquivo. Por isso
 as colunas do arquivo aparecem no *README* do asset.
 
+Para criar e publicar tudo sem pipeline, veja [CRIACAO_MANUAL.md](CRIACAO_MANUAL.md).
+
 ## Como instalar
 
 Você precisa de: bucket de state, chave KMS (`infra/github_oidc`), domínio e projeto do DataZone
