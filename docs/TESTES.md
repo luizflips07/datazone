@@ -107,7 +107,7 @@ Para conferir também uma tabela publicada:
 .\testes\testes_aws.ps1 -DomainId <dzd-...> -Tabela <nome da tabela>
 ```
 
-Outros parâmetros: `-Region` (padrão `sa-east-1`). Para cada arquivo de `cadastrados/`:
+Outros parâmetros: `-Region` (padrão `us-east-1`). Para cada arquivo de `cadastrados/`:
 
 | Teste | Passa quando |
 |---|---|

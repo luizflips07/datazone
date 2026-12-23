@@ -8,7 +8,7 @@
 # Saida: 0 = tudo passou | 1 = algum teste falhou
 param(
     [Parameter(Mandatory)] [string] $DomainId,
-    [string] $Region = "sa-east-1",
+    [string] $Region = "us-east-1",
     [string] $Tabela
 )
 $raiz = Split-Path -Parent $PSScriptRoot

@@ -37,7 +37,7 @@ O que é próprio de cada ambiente:
 | Variável do GitHub | `AWS_REGION` |
 | Secrets do GitHub | nome do bucket de state, ARNs das roles e da chave KMS, ID do domínio |
 
-Para usar outra região, mude `region` no `config.yaml`, a variável `AWS_REGION` e o `sa-east-1` dos comandos abaixo.
+Para usar outra região, mude `region` no `config.yaml`, a variável `AWS_REGION` e o `us-east-1` dos comandos abaixo.
 
 ## Antes de começar
 
@@ -47,7 +47,7 @@ Para usar outra região, mude `region` no `config.yaml`, a variável `AWS_REGION
 | AWS CLI, com acesso de administrador IAM às contas produtora e de governança | passos 3 e 4 |
 | GitHub CLI (`gh auth login` feito) | criar o repositório e cadastrar secrets |
 | Bucket S3 para o state em cada conta, já criado | passos 3 e 4 |
-| Domínio e projeto do Amazon DataZone em `sa-east-1`, com a conta produtora associada. Se não tiver, [crie manualmente](CRIAR_DOMINIO_PROJETO.md) | destino da publicação |
+| Domínio e projeto do Amazon DataZone em `us-east-1`, com a conta produtora associada. Se não tiver, [crie manualmente](CRIAR_DOMINIO_PROJETO.md) | destino da publicação |
 | Os databases Glue a publicar, já existentes | origem dos metadados |
 
 ## 1. Ajustar o `config.yaml`
@@ -61,7 +61,7 @@ Para usar outra região, mude `region` no `config.yaml`, a variável `AWS_REGION
 Se a conta ainda não tem o bucket do state, crie:
 
 ```powershell
-aws s3 mb s3://<BUCKET_STATE> --region sa-east-1
+aws s3 mb s3://<BUCKET_STATE> --region us-east-1
 ```
 
 ## 2. Criar o data source de cada database no DataZone
@@ -80,7 +80,7 @@ Se o data source ficar com status `FAILED_CREATION`, apague e crie de novo: ele 
 Com a credencial da conta de governança, na pasta `infra/governance`:
 
 ```powershell
-terraform init -backend-config="bucket=<BUCKET_STATE_GOVERNANCA>" -backend-config="key=datazone-sync/governance.tfstate" -backend-config="region=sa-east-1" -backend-config="encrypt=true" -backend-config="use_lockfile=true"
+terraform init -backend-config="bucket=<BUCKET_STATE_GOVERNANCA>" -backend-config="key=datazone-sync/governance.tfstate" -backend-config="region=us-east-1" -backend-config="encrypt=true" -backend-config="use_lockfile=true"
 ```
 
 ```powershell
@@ -93,11 +93,11 @@ Depois, adicione a role `<project>-datazone-sync` ao domínio e como membro **so
 Pelo portal do DataZone ou pela AWS CLI:
 
 ```powershell
-aws datazone create-user-profile --region sa-east-1 --domain-identifier <dzd-...> --user-identifier <sync_role_arn> --user-type IAM_ROLE
+aws datazone create-user-profile --region us-east-1 --domain-identifier <dzd-...> --user-identifier <sync_role_arn> --user-type IAM_ROLE
 ```
 
 ```powershell
-aws datazone create-project-membership --region sa-east-1 --domain-identifier <dzd-...> --project-identifier <ID_PROJETO> --member userIdentifier=<sync_role_arn> --designation PROJECT_CONTRIBUTOR
+aws datazone create-project-membership --region us-east-1 --domain-identifier <dzd-...> --project-identifier <ID_PROJETO> --member userIdentifier=<sync_role_arn> --designation PROJECT_CONTRIBUTOR
 ```
 
 ## 4. Criar OIDC, a role do deploy e a chave KMS (conta **produtora**)
@@ -106,7 +106,7 @@ aws datazone create-project-membership --region sa-east-1 --domain-identifier <d
 porque o Terraform consulta a conta para saber se o provedor OIDC já existe. Com a credencial da conta produtora, na pasta `infra/github_oidc`:
 
 ```powershell
-terraform init -backend-config="bucket=<BUCKET_STATE>" -backend-config="key=github-oidc/datazone.tfstate" -backend-config="region=sa-east-1" -backend-config="encrypt=true" -backend-config="use_lockfile=true"
+terraform init -backend-config="bucket=<BUCKET_STATE>" -backend-config="key=github-oidc/datazone.tfstate" -backend-config="region=us-east-1" -backend-config="encrypt=true" -backend-config="use_lockfile=true"
 ```
 
 ```powershell
@@ -162,7 +162,7 @@ Todos ficam no **repositório** (visíveis para todos os workflows). O environme
 A role do deploy e a chave KMS **não** são secrets: vêm do `config.yaml` (passo 4).
 
 ```powershell
-gh variable set AWS_REGION --body "sa-east-1"
+gh variable set AWS_REGION --body "us-east-1"
 ```
 
 ```powershell

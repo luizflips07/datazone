@@ -22,7 +22,7 @@ Os dois terminam com os valores que o [passo a passo](COMO_EXECUTAR.md) pede:
 
 - Credencial com perfil de administrador na conta de governança.
 - Um bucket S3 para os dados do DataZone.
-- Região `sa-east-1` (troque se usar outra).
+- Região `us-east-1` (troque se usar outra).
 
 > O DataZone é um serviço pago. Se for só um teste, apague o ambiente, o projeto e o domínio depois.
 
@@ -82,7 +82,7 @@ Neste caminho, uma única conta faz o papel de governança e de produtora, que f
 ### B1. Variáveis
 
 ```powershell
-$REGIAO = "sa-east-1"
+$REGIAO = "us-east-1"
 $BUCKET_DADOS = "<BUCKET_DADOS>"
 $CONTA = aws sts get-caller-identity --query Account --output text
 $PASTA = Join-Path $env:TEMP "datazone-setup"

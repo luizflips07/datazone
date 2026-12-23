@@ -90,7 +90,7 @@ def test_timeout(client):
 
 def test_config_has_sync_settings():
     cfg = dz.yamldecode_config()
-    assert cfg["region"] == "sa-east-1"
+    assert cfg["region"] == "us-east-1"
     assert cfg["sync"]["timeout_seconds"] > cfg["sync"]["poll_seconds"] > 0
 
 

@@ -1,5 +1,7 @@
 # Criar toda a estrutura manualmente
 
+> **Região única (configuração atual):** o domínio e o ambiente do catálogo ficam em `us-east-1`, a mesma região dos dados. Nos comandos abaixo, `$SA` é a região do domínio e `$US` a do Glue; ao usar uma só região, faça `$SA = $US = "us-east-1"`, pule o segundo perfil e o segundo ambiente (`datalake-use1` / `lake-use1`) e os buckets `*_SA`.
+
 Este guia cria tudo pelo seu terminal, **sem GitHub Actions e sem CodePipeline**: DataZone, catálogo, o fluxo de
 dados do `extract_dynamodb2` e a publicação dos metadados. Cada passo diz o que fazer e **por quê**.
 
