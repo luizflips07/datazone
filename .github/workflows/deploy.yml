@@ -52,16 +52,27 @@ jobs:
         working-directory: infra/pipeline
     steps:
       - uses: actions/checkout@v4
+      - name: Ler a role e a chave do config.yaml (saída do infra/github_oidc)
+        id: cfg
+        working-directory: .
+        run: |
+          get() { sed -n "s/^[[:space:]]*$1:[[:space:]]*\"\{0,1\}\([^\"#[:space:]]*\).*/\1/p" config.yaml | head -1; }
+          ROLE=$(get infra_role_arn)
+          KMS=$(get kms_key_arn)
+          case "$ROLE" in arn:aws*:iam::*:role/*) ;; *) echo "::error::preencha github_oidc.infra_role_arn no config.yaml (terraform output -raw config_yaml, em infra/github_oidc)"; exit 1 ;; esac
+          case "$KMS" in arn:aws*:kms:*:key/*) ;; *) echo "::error::preencha github_oidc.kms_key_arn no config.yaml (terraform output -raw config_yaml, em infra/github_oidc)"; exit 1 ;; esac
+          echo "role=$ROLE" >> "$GITHUB_OUTPUT"
+          echo "kms=$KMS" >> "$GITHUB_OUTPUT"
       - uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ secrets.INFRA_DEPLOY_ROLE_ARN }}
+          role-to-assume: ${{ steps.cfg.outputs.role }}
           mask-aws-account-id: true
           aws-region: ${{ vars.AWS_REGION }}
       - uses: hashicorp/setup-terraform@v3
         with: { terraform_version: "1.11.4", terraform_wrapper: false }
       - name: Init (state no S3, lock nativo, criptografia com a CMK)
         env:
-          KMS_KEY_ARN: ${{ secrets.TFSTATE_KMS_KEY_ARN }}
+          KMS_KEY_ARN: ${{ steps.cfg.outputs.kms }}
         run: |
           PROJECT=$(sed -n 's/^project:[[:space:]]*\([A-Za-z0-9_-]*\).*/\1/p' ../../config.yaml)
           terraform init \

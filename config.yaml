@@ -9,6 +9,12 @@ sync:
   timeout_seconds: 900  # tempo máximo esperando o data source run
   poll_seconds: 15
 
+# Saídas do infra/github_oidc, aplicado à mão uma vez: terraform output -raw config_yaml
+# O deploy (GitHub Actions) lê estes dois valores para assumir a role e abrir o state.
+github_oidc:
+  infra_role_arn: ""
+  kms_key_arn: ""
+
 tags:
   owner: squad-dados
   cost-center: "1234"

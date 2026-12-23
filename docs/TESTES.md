@@ -64,6 +64,16 @@ Saída: `0` tudo passou, `1` algum teste falhou, `2` nada falhou mas algum foi p
 | YAML inválido ou que não é um mapa | erro |
 | A pasta `cadastrados/` do projeto | válida |
 
+### Cenários do `oidc_provider.py` (`tests/test_oidc_provider.py`)
+
+| Cenário | Esperado |
+|---|---|
+| Nenhum provedor na conta | `exists=false` (o Terraform cria) |
+| Só provedores de outras URLs | `exists=false` |
+| Provedor de outro projeto | `exists=true`, `managed=false` (usa o existente) |
+| Provedor sem tags | `managed=false` |
+| Provedor com as tags deste projeto | `managed=true` (continua gerenciado) |
+
 ### Cenários do script de data source run (`tests/test_datazone_sync.py`)
 
 | Cenário | Esperado |

@@ -3,7 +3,8 @@
 terraform {
   required_version = ">= 1.11"
   required_providers {
-    aws = { source = "hashicorp/aws", version = "~> 5.60" }
+    aws      = { source = "hashicorp/aws", version = "~> 5.60" }
+    external = { source = "hashicorp/external", version = "~> 2.3" }
   }
   backend "s3" {}
 }
@@ -32,12 +33,6 @@ variable "state_bucket" {
   description = "Bucket do state do Terraform, já existente (o mesmo de TFSTATE_BUCKET)"
 }
 
-variable "create_oidc_provider" {
-  type        = bool
-  default     = true
-  description = "false se a conta já tem o provedor token.actions.githubusercontent.com"
-}
-
 locals {
   cfg       = yamldecode(file("${path.module}/../../config.yaml"))
   project   = local.cfg.project
@@ -50,7 +45,12 @@ locals {
   bucket_prefix = "${substr(local.project, 0, 20)}-artefatos-"
   subject       = var.github_subject_prefix != "" ? var.github_subject_prefix : "repo:${var.github_repository}"
 
-  provider_arn = var.create_oidc_provider ? aws_iam_openid_connect_provider.github[0].arn : "${local.arn}:iam::${local.account}:oidc-provider/token.actions.githubusercontent.com"
+  # O provedor OIDC é um só por conta. Se já existe e é de outro projeto, usa o existente; se não existe ou foi criado
+  # por este projeto (tag project), este código o cria e continua gerenciando.
+  oidc_url        = "token.actions.githubusercontent.com"
+  oidc_existing   = data.external.oidc.result.exists == "true"
+  create_provider = !local.oidc_existing || data.external.oidc.result.managed == "true"
+  provider_arn    = local.create_provider ? aws_iam_openid_connect_provider.github[0].arn : data.external.oidc.result.arn
 
   # role -> environment do GitHub que pode assumi-la
   environments = {
@@ -68,9 +68,18 @@ provider "aws" {
 data "aws_caller_identity" "current" {}
 data "aws_partition" "current" {}
 
+# Consulta a conta (precisa de Python com boto3 e da mesma credencial do Terraform)
+data "external" "oidc" {
+  program = ["python", "${path.module}/../../scripts/oidc_provider.py"]
+  query = {
+    project = local.project
+    url     = local.oidc_url
+  }
+}
+
 resource "aws_iam_openid_connect_provider" "github" {
-  count           = var.create_oidc_provider ? 1 : 0
-  url             = "https://token.actions.githubusercontent.com"
+  count           = local.create_provider ? 1 : 0
+  url             = "https://${local.oidc_url}"
   client_id_list  = ["sts.amazonaws.com"]
   thumbprint_list = ["6938fd4d98bab03faadb97b34396831e3780aea1"] # a AWS valida o certificado do GitHub por conta própria
 }
@@ -247,11 +256,25 @@ resource "aws_iam_role_policy" "infra" {
 }
 
 output "infra_role_arn" {
-  description = "Secret INFRA_DEPLOY_ROLE_ARN (environment infra-prod)"
+  description = "config.yaml: github_oidc.infra_role_arn (role que o deploy assume)"
   value       = aws_iam_role.this["infra"].arn
 }
 
 output "kms_key_arn" {
-  description = "Secret TFSTATE_KMS_KEY_ARN"
+  description = "config.yaml: github_oidc.kms_key_arn (chave que criptografa o state)"
   value       = aws_kms_key.this.arn
+}
+
+output "oidc_provider_arn" {
+  description = "Provedor OIDC usado (criado aqui ou já existente)"
+  value       = local.provider_arn
+}
+
+output "config_yaml" {
+  description = "Trecho para colar no config.yaml: terraform output -raw config_yaml"
+  value       = <<-EOT
+    github_oidc:
+      infra_role_arn: "${aws_iam_role.this["infra"].arn}"
+      kms_key_arn: "${aws_kms_key.this.arn}"
+  EOT
 }

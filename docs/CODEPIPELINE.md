@@ -128,8 +128,9 @@ O passo a passo completo, com secrets e environment do GitHub, está em [COMO_EX
 
 1. **Governança** (à mão, uma vez): `infra/governance` cria a role `<project>-datazone-sync`, que só aceita a role
    `<project>-codebuild-publicar` da conta produtora.
-2. **Produtora** (à mão, uma vez): `infra/github_oidc` cria o OIDC do GitHub, a chave KMS do state e a role
-   `gha-<project>-infra`, usada pelo `deploy`.
+2. **Produtora** (à mão, uma vez): `infra/github_oidc` cria (ou reaproveita, se já existir) o OIDC do GitHub, a chave KMS
+   do state e a role `gha-<project>-infra`, usada pelo `deploy`. Cole os ARNs da saída (`terraform output -raw config_yaml`)
+   no `config.yaml`. **Daqui em diante o GitHub Actions cria o resto.**
 3. **DataZone:** crie o data source Glue de cada database, com **publicação automática**, e deixe a role
    `<project>-datazone-sync` como membro do projeto dono dele.
 4. **GitHub:** cadastre os secrets, crie o environment `infra-prod` (sem aprovação; a aprovação é a do PR) e envie o código para a `main`.

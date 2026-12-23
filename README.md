@@ -75,13 +75,14 @@ A execução manual fica em **Actions → deploy → Run workflow**.
 | `.github/workflows/validate.yml` | validações, sem acesso à AWS |
 | `.github/workflows/deploy.yml` | cria os recursos (aplica `infra/pipeline`) |
 | `infra/pipeline/` | CodePipeline, CodeBuild, roles, bucket de artefatos e chave KMS |
-| `infra/github_oidc/` | OIDC do GitHub, role do deploy e chave KMS do state (aplicado à mão) |
+| `infra/github_oidc/` | OIDC do GitHub (reaproveita o existente), role do deploy e chave KMS do state. **Único Terraform aplicado à mão na produtora**: os ARNs da saída vão para o `config.yaml` |
 | `infra/governance/` | role que grava no DataZone, na conta de governança (aplicado à mão) |
 | `policy/` | requisitos dos arquivos de `cadastrados/` em OPA/Rego e os testes deles |
 | `pipeline/origem.yml` | buildspec das ações de publicação |
 | `scripts/publicar_metadados.py` | valida os arquivos de tabela e grava os metadados nos assets |
 | `scripts/datazone_sync.py` | dispara e acompanha o data source run |
 | `scripts/validar_cadastrados.py` | confere os arquivos de `cadastrados/` |
+| `scripts/oidc_provider.py` | diz ao `infra/github_oidc` se o provedor OIDC já existe na conta |
 | `tests/`, `testes/` | testes dos scripts e scripts que executam todos os testes |
 | `docs/COMO_EXECUTAR.md` | passo a passo |
 | `docs/CODEPIPELINE.md` | pipelines, padrão do arquivo de tabela e metadados publicados |

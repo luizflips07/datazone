@@ -13,7 +13,7 @@ o erro só aparece mais tarde, na execução.
 | 1 | [`config.yaml`](#1-configyaml) | nome do projeto, região, tags | você escolhe |
 | 2 | [Criação do DataZone](#2-criação-do-datazone-powershell) | IDs do domínio, projeto e data source | a AWS gera |
 | 3 | [`infra/governance`](#3-terraform-infragovernance) | role de publicação | você informa a conta; o Terraform devolve o ARN |
-| 4 | [`infra/github_oidc`](#4-terraform-infragithub_oidc) | role do deploy e chave KMS | você informa o repositório; o Terraform devolve os ARNs |
+| 4 | [`infra/github_oidc`](#4-terraform-infragithub_oidc) | role do deploy e chave KMS | você informa o repositório; o Terraform devolve os ARNs, que você cola no `config.yaml` |
 | 5 | [GitHub](#5-github-variável-e-secrets) | variável e secrets | passos anteriores |
 | 6 | [`cadastrados/`](#6-cadastrados) | um arquivo por database | você escreve |
 | 7 | [`infra/pipeline`](#7-terraform-infrapipeline) | pipelines e projetos CodeBuild | arquivos de `cadastrados/` e secrets |
@@ -34,6 +34,8 @@ Arquivo na raiz, versionado no Git. **Não coloque aqui** contas, ARNs ou nomes 
 | `region` | Região de todos os recursos | Código de região AWS, ex.: `sa-east-1`. Deve ser **igual** à variável `AWS_REGION` do GitHub | Nome por extenso (`São Paulo`) | Terraform e scripts |
 | `sync.timeout_seconds` | Tempo máximo esperando o data source run do DataZone | Número inteiro positivo, até `2100` (o job é cortado em 40 minutos) | Texto | script de publicação |
 | `sync.poll_seconds` | Intervalo entre as consultas de andamento | Número positivo, menor que o timeout | Texto, negativo | script de publicação |
+| `github_oidc.infra_role_arn` | Role que o deploy assume | ARN `arn:aws:iam::<conta>:role/gha-<project>-infra`, saída `infra_role_arn` de `infra/github_oidc`. Vazio faz o deploy falhar logo no início | `deploy.yml` |
+| `github_oidc.kms_key_arn` | Chave que criptografa o state | ARN `arn:aws:kms:<região>:<conta>:key/<id>`, saída `kms_key_arn` | `deploy.yml` |
 | `tags.*` | Tags aplicadas aos recursos AWS | Pares `chave: "valor"` | As chaves `project`, `managed-by` e `layer` são sobrescritas pelo Terraform | todos os stacks |
 
 ---
@@ -101,7 +103,6 @@ Arquivo: `infra/github_oidc/main.tf`. Aplicado à mão, uma vez, na conta **prod
 | `github_repository` | Sim | | Repositório autorizado a usar a role | `dono/repositorio` (validado) | Curinga `*`, URL completa |
 | `github_subject_prefix` | Não | `""` | Para repositório com *subject imutável* | vazio ou `repo:<dono>@<id>/<repo>@<id>` (validado) | Curinga `*`, IDs não numéricos |
 | `state_bucket` | Sim | | Bucket do state, já existente | Nome do bucket; o mesmo do secret `TFSTATE_BUCKET` | `s3://...`, ARN |
-| `create_oidc_provider` | Não | `true` | Cria o provedor OIDC do GitHub | `true`; `false` se a conta já tem um | |
 
 ### Calculadas (`locals`)
 
@@ -113,15 +114,18 @@ Arquivo: `infra/github_oidc/main.tf`. Aplicado à mão, uma vez, na conta **prod
 | `state_key` | `<project>/pipeline.tfstate`, o único objeto do state que a role pode escrever |
 | `bucket_prefix` | prefixo do bucket de artefatos que a role pode gerenciar |
 | `subject` | `github_subject_prefix`, ou `repo:<github_repository>` |
+| `oidc_existing`, `create_provider` | resultado da consulta `scripts/oidc_provider.py`: se o provedor já existe e se foi criado por este projeto (tag `project`). Existe de outro projeto: usa o existente; não existe ou é deste projeto: cria e gerencia |
 | `provider_arn` | ARN do provedor OIDC (criado ou existente) |
 | `environments` | `infra` → `infra-prod` |
 
 ### Saídas
 
-| Output | O que é | Secret no GitHub |
+| Output | O que é | Para onde vai |
 |---|---|---|
-| `infra_role_arn` | Role `gha-<project>-infra` | `INFRA_DEPLOY_ROLE_ARN` |
-| `kms_key_arn` | Chave KMS `alias/<project>` | `TFSTATE_KMS_KEY_ARN` |
+| `infra_role_arn` | Role `gha-<project>-infra` | `config.yaml`: `github_oidc.infra_role_arn` |
+| `kms_key_arn` | Chave KMS `alias/<project>` | `config.yaml`: `github_oidc.kms_key_arn` |
+| `oidc_provider_arn` | Provedor OIDC usado | informativo |
+| `config_yaml` | Trecho pronto para colar | `terraform output -raw config_yaml` |
 
 A role `infra` só tem permissões `Allow`: state, roles `<project>-*`, pipelines e projetos `<project>-*`, conexão do
 GitHub, buckets `<project>-artefatos-*` e chaves KMS. Não tem acesso a Glue, DataZone nem dados.
@@ -148,11 +152,9 @@ Tudo fica no nível do **repositório**. O environment `infra-prod` guarda só a
 |---|---|---|---|---|---|---|
 | 1 | `AWS_REGION` | variável | repositório | Região do deploy | ex.: `sa-east-1`, igual a `region` | `config.yaml` |
 | 2 | `TFSTATE_BUCKET` | secret | repositório | Bucket do state | nome, sem `s3://` | você criou |
-| 3 | `INFRA_DEPLOY_ROLE_ARN` | secret | repositório | Role do deploy | `arn:aws:iam::<conta>:role/gha-<project>-infra` | passo 4 |
-| 4 | `TFSTATE_KMS_KEY_ARN` | secret | repositório | Chave que criptografa o state | `arn:aws:kms:<região>:<conta>:key/<id>` | passo 4 |
-| 5 | `DATAZONE_SYNC_ROLE_ARN` | secret | repositório | Role de publicação na governança | `arn:aws:iam::<conta>:role/<project>-datazone-sync` | passo 3 |
-| 6 | `DATAZONE_DOMAIN_ID` | secret | repositório | Domínio do DataZone | ID que começa com `dzd` (não o nome) | passo 2 |
-| 7 | `CONNECTION_ARN` | secret (opcional) | repositório | Conexão com o GitHub já existente | ARN de conexão. Vazio = o deploy cria uma | console AWS |
+| 3 | `DATAZONE_SYNC_ROLE_ARN` | secret | repositório | Role de publicação na governança | `arn:aws:iam::<conta>:role/<project>-datazone-sync` | passo 3 |
+| 4 | `DATAZONE_DOMAIN_ID` | secret | repositório | Domínio do DataZone | ID que começa com `dzd` (não o nome) | passo 2 |
+| 5 | `CONNECTION_ARN` | secret (opcional) | repositório | Conexão com o GitHub já existente | ARN de conexão. Vazio = o deploy cria uma | console AWS |
 
 ```powershell
 gh variable set AWS_REGION --body "sa-east-1"
@@ -222,7 +224,8 @@ Saídas: `connection_arn`, `pipelines`, `codebuild_publicar_role_arn`.
 | `TF_VAR_connection_arn` | `apply` | Variável `connection_arn` | ARN ou vazio | `secrets.CONNECTION_ARN` |
 | `TF_VAR_datazone_domain_id` | `apply` | Variável `datazone_domain_id` | ID | `secrets.DATAZONE_DOMAIN_ID` |
 | `TF_VAR_datazone_sync_role_arn` | `apply` | Variável `datazone_sync_role_arn` | ARN | `secrets.DATAZONE_SYNC_ROLE_ARN` |
-| `KMS_KEY_ARN` | `apply` | Chave usada no `terraform init` | ARN | `secrets.TFSTATE_KMS_KEY_ARN` |
+| `role`, `kms` (passo `cfg`) | `apply` | Role assumida e chave usada no `terraform init` | ARN | `github_oidc` do `config.yaml` |
+| `KMS_KEY_ARN` | `apply` | Chave usada no `terraform init` | ARN | passo `cfg` |
 | `PROJECT` | `apply` | Monta o caminho do state | texto | lido de `project` no `config.yaml` |
 
 ### `.github/workflows/validate.yml`

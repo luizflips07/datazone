@@ -102,7 +102,8 @@ aws datazone create-project-membership --region sa-east-1 --domain-identifier <d
 
 ## 4. Criar OIDC, a role do deploy e a chave KMS (conta **produtora**)
 
-Com a credencial da conta produtora, na pasta `infra/github_oidc`:
+É a **única parte criada à mão** da conta produtora. Precisa de Python com `boto3` no PATH (`pip install -r requirements-dev.txt`),
+porque o Terraform consulta a conta para saber se o provedor OIDC já existe. Com a credencial da conta produtora, na pasta `infra/github_oidc`:
 
 ```powershell
 terraform init -backend-config="bucket=<BUCKET_STATE>" -backend-config="key=github-oidc/datazone.tfstate" -backend-config="region=sa-east-1" -backend-config="encrypt=true" -backend-config="use_lockfile=true"
@@ -114,10 +115,20 @@ terraform apply -var="github_repository=<dono>/<repositorio>" -var="state_bucket
 
 Opções:
 
-- A conta já tem o provedor OIDC do GitHub: acrescente `-var="create_oidc_provider=false"`.
+- **Provedor OIDC:** não há opção. Se a conta já tem o provedor do GitHub (de outro projeto), o Terraform usa o existente; se não tem, ou se ele foi criado por este projeto, o Terraform o cria e continua gerenciando.
 - Repositório com *subject imutável* (veja com `gh api repos/<dono>/<repositorio>/actions/oidc/customization/sub`): acrescente `-var="github_subject_prefix=<sub_claim_prefix>"`.
 
-Anote os outputs `infra_role_arn` e `kms_key_arn`. Esta stack é aplicada **à mão** de propósito: o deploy não pode alterar as próprias permissões.
+Ao terminar, o Terraform mostra os ARNs criados. Pegue o trecho pronto:
+
+```powershell
+terraform output -raw config_yaml
+```
+
+Cole os dois valores no `github_oidc` do **`config.yaml`** da raiz do projeto (`infra_role_arn` e `kms_key_arn`) e envie para a `main`.
+O deploy lê essas duas linhas para assumir a role e abrir o state; **o resto dos recursos o GitHub Actions cria sozinho**.
+Esta stack é aplicada à mão de propósito: o deploy não pode alterar as próprias permissões.
+
+> Os ARNs têm o número da conta AWS. Se o repositório for público, esse número fica visível; ele não dá acesso, mas é um dado da conta.
 
 ## 5. Criar o repositório e o environment
 
@@ -148,6 +159,7 @@ Pull Request: proteja a `main` (**Settings → Branches**) exigindo PR aprovado 
 ## 6. Cadastrar variáveis e secrets
 
 Todos ficam no **repositório** (visíveis para todos os workflows). O environment `infra-prod` não guarda secrets.
+A role do deploy e a chave KMS **não** são secrets: vêm do `config.yaml` (passo 4).
 
 ```powershell
 gh variable set AWS_REGION --body "sa-east-1"
@@ -155,14 +167,6 @@ gh variable set AWS_REGION --body "sa-east-1"
 
 ```powershell
 gh secret set TFSTATE_BUCKET --body "<BUCKET_STATE>"
-```
-
-```powershell
-gh secret set INFRA_DEPLOY_ROLE_ARN --body "<infra_role_arn do passo 4>"
-```
-
-```powershell
-gh secret set TFSTATE_KMS_KEY_ARN --body "<kms_key_arn do passo 4>"
 ```
 
 ```powershell
