@@ -187,7 +187,7 @@ data "aws_iam_policy_document" "infra" {
     condition {
       test     = "StringEquals"
       variable = "iam:PassedToService"
-      values   = ["codebuild.amazonaws.com", "codepipeline.amazonaws.com"]
+      values   = ["codebuild.amazonaws.com", "codepipeline.amazonaws.com", "datazone.amazonaws.com"]
     }
   }
 
@@ -222,10 +222,64 @@ data "aws_iam_policy_document" "infra" {
     ]
   }
 
-  # O deploy descobre o ID do domínio do DataZone pelo nome (somente leitura)
+  # Provisionamento do catálogo (scripts/provisionar_catalogo.py): domínio, projeto, ambiente e data sources.
+  # O IAM não oferece ARN por recurso para estas ações no momento da criação.
   statement {
-    sid       = "FindDomain"
-    actions   = ["datazone:ListDomains"]
+    sid = "DataZoneCatalog"
+    actions = [
+      "datazone:CreateDomain", "datazone:GetDomain", "datazone:ListDomains", "datazone:TagResource",
+      "datazone:ListEnvironmentBlueprints", "datazone:GetEnvironmentBlueprint",
+      "datazone:GetEnvironmentBlueprintConfiguration", "datazone:PutEnvironmentBlueprintConfiguration",
+      "datazone:CreateProject", "datazone:GetProject", "datazone:ListProjects",
+      "datazone:CreateEnvironmentProfile", "datazone:GetEnvironmentProfile", "datazone:ListEnvironmentProfiles",
+      "datazone:CreateEnvironment", "datazone:GetEnvironment", "datazone:ListEnvironments",
+      "datazone:CreateDataSource", "datazone:GetDataSource", "datazone:ListDataSources",
+      "datazone:CreateUserProfile", "datazone:GetUserProfile", "datazone:CreateProjectMembership",
+      "datazone:ListProjectMemberships", "datazone:AddEntityOwner", "datazone:CreateDomainUnit",
+      "datazone:ListDomainUnitsForParent", "datazone:GetDomainUnit",
+    ]
+    resources = ["*"]
+  }
+
+  statement {
+    sid       = "CatalogRolePolicies"
+    actions   = ["iam:AttachRolePolicy", "iam:DetachRolePolicy"]
+    resources = ["${local.arn}:iam::${local.account}:role/${local.project}-*"]
+    condition {
+      test     = "ArnEquals"
+      variable = "iam:PolicyARN"
+      values = [
+        "${local.arn}:iam::aws:policy/service-role/AmazonDataZoneDomainExecutionRolePolicy",
+        "${local.arn}:iam::aws:policy/AmazonDataZoneRedshiftGlueProvisioningPolicy",
+        "${local.arn}:iam::aws:policy/service-role/AmazonDataZoneGlueManageAccessRolePolicy",
+      ]
+    }
+  }
+
+  statement {
+    sid       = "LakeFormationAdmins"
+    actions   = ["lakeformation:GetDataLakeSettings", "lakeformation:PutDataLakeSettings"]
+    resources = ["*"]
+  }
+
+  statement {
+    sid = "CatalogBucket"
+    actions = [
+      "s3:CreateBucket", "s3:HeadBucket", "s3:ListBucket", "s3:GetBucketLocation", "s3:PutBucketPublicAccessBlock",
+      "s3:PutEncryptionConfiguration", "s3:PutBucketVersioning", "s3:GetBucketVersioning",
+    ]
+    resources = ["${local.arn}:s3:::${local.project}-dados-*"]
+  }
+
+  statement {
+    sid       = "CatalogParameters"
+    actions   = ["ssm:PutParameter", "ssm:GetParameter", "ssm:GetParameters", "ssm:DeleteParameter", "ssm:AddTagsToResource", "ssm:ListTagsForResource"]
+    resources = ["${local.arn}:ssm:${local.region}:${local.account}:parameter/${local.project}/*"]
+  }
+
+  statement {
+    sid       = "DescribeParameters"
+    actions   = ["ssm:DescribeParameters"]
     resources = ["*"]
   }
 

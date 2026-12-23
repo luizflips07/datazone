@@ -18,16 +18,6 @@ variable "connection_arn" {
   description = "Conexão CodeConnections com o GitHub já existente. Vazio = cria uma"
 }
 
-variable "datazone_domain_id" {
-  type        = string
-  description = "ID do domínio do DataZone (dzd-...)"
-}
-
-variable "datazone_sync_role_arn" {
-  type        = string
-  description = "Output sync_role_arn de infra/governance"
-}
-
 output "connection_arn" {
   description = "Autorize esta conexão no console antes da primeira execução"
   value       = local.connection_arn

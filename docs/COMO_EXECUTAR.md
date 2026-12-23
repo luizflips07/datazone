@@ -33,9 +33,10 @@ O que é próprio de cada ambiente:
 | Onde | O quê |
 |---|---|
 | `config.yaml` (versionado) | nome do projeto, região, tags |
-| `cadastrados/*.yaml` (versionado) | repositório, database Glue e IDs do DataZone de cada origem |
+| `cadastrados/*.yaml` (versionado) | repositório e database Glue de cada origem |
 | Variável do GitHub | `AWS_REGION` |
-| Secrets do GitHub | nome do bucket de state, ARNs das roles e da chave KMS, ID do domínio |
+| Secret do GitHub | nome do bucket de state |
+| `config.yaml` | ARNs da role do deploy e da chave KMS (saída do `infra/github_oidc`) |
 
 Para usar outra região, mude `region` no `config.yaml`, a variável `AWS_REGION` e o `us-east-1` dos comandos abaixo.
 
@@ -44,10 +45,9 @@ Para usar outra região, mude `region` no `config.yaml`, a variável `AWS_REGION
 | Você precisa de | Para quê |
 |---|---|
 | Terraform 1.11 ou mais novo | criar a infraestrutura |
-| AWS CLI, com acesso de administrador IAM às contas produtora e de governança | passos 3 e 4 |
+| AWS CLI, com acesso de administrador IAM à conta | passo 4 |
 | GitHub CLI (`gh auth login` feito) | criar o repositório e cadastrar secrets |
-| Bucket S3 para o state em cada conta, já criado | passos 3 e 4 |
-| Domínio e projeto do Amazon DataZone em `us-east-1`, com a conta produtora associada. Se não tiver, [crie manualmente](CRIAR_DOMINIO_PROJETO.md) | destino da publicação |
+| Bucket S3 para o state, já criado | passo 4 e deploy |
 | Os databases Glue a publicar, já existentes | origem dos metadados |
 
 ## 1. Ajustar o `config.yaml`
@@ -56,6 +56,7 @@ Para usar outra região, mude `region` no `config.yaml`, a variável `AWS_REGION
 |---|---|
 | `project` | prefixo dos nomes de roles, chave, pipelines e state. Se mudar, mude antes do passo 3 |
 | `region` | região dos pipelines e do domínio do DataZone |
+| `datazone.project` | nome do projeto do DataZone que o deploy cria |
 | `tags` | dono e centro de custo da sua equipe |
 
 Se a conta ainda não tem o bucket do state, crie:
@@ -64,43 +65,24 @@ Se a conta ainda não tem o bucket do state, crie:
 aws s3 mb s3://<BUCKET_STATE> --region us-east-1
 ```
 
-## 2. Criar o data source de cada database no DataZone
+## 2. O que o deploy cria sozinho (você não faz nada)
 
-No portal do DataZone, dentro do projeto dono dos dados, para **cada database** a publicar:
+Depois do passo 3, **todo o resto é criado pelo GitHub Actions**, na ordem, sem aprovação extra:
 
-1. Crie um data source do tipo **AWS Glue** apontando para o database (e outro para o database das views, se houver, no mesmo data source).
-2. Ligue a **publicação automática** dos assets no catálogo. Sem ela, o run só cria itens de inventário.
-3. Confira que a role de acesso do data source consegue ler o Glue (e as permissões do Lake Formation, se usado).
-4. Anote o **ID do domínio** (`dzd-...`), o **ID do projeto** e o **ID do data source**: os dois últimos vão no arquivo de `cadastrados/`.
+| Etapa do `deploy` | Cria ou reaproveita | Grava |
+|---|---|---|
+| Governança (`infra/governance`) | role `<project>-datazone-sync`, que o CodeBuild assume para gravar no DataZone | |
+| Provisionamento (`scripts/provisionar_catalogo.py`) | roles do DataZone, bucket, domínio (com o nome do `project`), blueprint, administradores do Lake Formation, projeto (`datazone.project` do `config.yaml`), ambiente, membro (a role de sync) e **um data source por arquivo de `cadastrados/`** | no **SSM**: `/<project>/datazone/domain_id`, `/project_id` e `/data_source/<origem>` |
+| Pipeline (`infra/pipeline`) | pipeline único, projetos CodeBuild, roles, bucket de artefatos, conexão com o GitHub | lê o SSM e passa os IDs como variáveis de ambiente do CodeBuild |
 
-Se o data source ficar com status `FAILED_CREATION`, apague e crie de novo: ele não se recupera sozinho.
+Cada etapa procura o recurso pelo nome e só cria o que falta: um domínio que você criou à mão com o mesmo nome é
+reaproveitado. Limite atual: a conta da governança é a mesma do deploy, e `glue_regiao` igual a `region`.
 
-## 3. Criar a role de publicação (conta de **governança**)
+## 3. Pré-requisito: Glue
 
-Com a credencial da conta de governança, na pasta `infra/governance`:
+Os databases Glue a publicar (por exemplo `raw` e `trusted`) precisam existir antes de o deploy criar o data source.
 
-```powershell
-terraform init -backend-config="bucket=<BUCKET_STATE_GOVERNANCA>" -backend-config="key=datazone-sync/governance.tfstate" -backend-config="region=us-east-1" -backend-config="encrypt=true" -backend-config="use_lockfile=true"
-```
-
-```powershell
-terraform apply -var="producer_account_id=<CONTA_PRODUTORA>"
-```
-
-Anote o output `sync_role_arn`. A role só aceita ser assumida pela role `<project>-codebuild-publicar` da conta produtora.
-
-Depois, adicione a role `<project>-datazone-sync` ao domínio e como membro **somente** dos projetos donos dos data sources.
-Pelo portal do DataZone ou pela AWS CLI:
-
-```powershell
-aws datazone create-user-profile --region us-east-1 --domain-identifier <dzd-...> --user-identifier <sync_role_arn> --user-type IAM_ROLE
-```
-
-```powershell
-aws datazone create-project-membership --region us-east-1 --domain-identifier <dzd-...> --project-identifier <ID_PROJETO> --member userIdentifier=<sync_role_arn> --designation PROJECT_CONTRIBUTOR
-```
-
-## 4. Criar OIDC, a role do deploy e a chave KMS (conta **produtora**)
+## 4. Criar OIDC, a role do deploy e a chave KMS (a **única** parte manual)
 
 É a **única parte criada à mão** da conta produtora. Precisa de Python com `boto3` no PATH (`pip install -r requirements-dev.txt`),
 porque o Terraform consulta a conta para saber se o provedor OIDC já existe. Com a credencial da conta produtora, na pasta `infra/github_oidc`:
@@ -169,11 +151,7 @@ gh variable set AWS_REGION --body "us-east-1"
 gh secret set TFSTATE_BUCKET --body "<BUCKET_STATE>"
 ```
 
-O ID do domínio e a role de sincronização **não** são secrets: o deploy os descobre sozinho (domínio com o mesmo nome do `project`, role `<project>-datazone-sync`). Se a governança estiver em **outra conta**, cadastre a variável `GOVERNANCE_ACCOUNT_ID` com o número dela:
-
-```powershell
-gh variable set GOVERNANCE_ACCOUNT_ID --body "<CONTA_GOVERNANCA>"
-```
+O ID do domínio, do projeto e dos data sources e a role de sincronização **não** são secrets nem variáveis: o deploy os cria e grava no SSM, e o pipeline os lê de lá.
 
 Opcional, se já existe uma conexão CodeConnections com o GitHub (sem ela, o deploy cria uma):
 

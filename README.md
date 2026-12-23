@@ -30,7 +30,7 @@ flowchart LR
 ```
 
 1. Você cadastra um database: cria `cadastrados/<origem>.yaml` com o repositório, o database Glue e os IDs do DataZone.
-2. O merge do PR na `main` roda o `deploy`: valida e aplica o Terraform, sem outra aprovação. Ele cria (ou atualiza) o pipeline único `<project>-publicar` e o projeto CodeBuild `<project>-origem-<origem>`.
+2. O merge do PR na `main` roda o `deploy`: valida e aplica, sem outra aprovação. Ele cria a role de sincronização, o domínio, o projeto, o ambiente e os data sources do DataZone (gravando os IDs no SSM) e o pipeline único `<project>-publicar` e o projeto CodeBuild `<project>-origem-<origem>`.
 3. Quando alguém cria ou altera um arquivo em `tables/` de qualquer repositório cadastrado, o pipeline roda sozinho.
 4. O pipeline confere os arquivos, espera as tabelas existirem no Glue, roda o data source do DataZone e grava os
    metadados em cada asset.
@@ -76,13 +76,14 @@ A execução manual fica em **Actions → deploy → Run workflow**.
 | `.github/workflows/validate.yml` | validações, sem acesso à AWS |
 | `.github/workflows/deploy.yml` | cria os recursos (aplica `infra/pipeline`) |
 | `infra/pipeline/` | CodePipeline, CodeBuild, roles, bucket de artefatos e chave KMS |
-| `infra/github_oidc/` | OIDC do GitHub (reaproveita o existente), role do deploy e chave KMS do state. **Único Terraform aplicado à mão na produtora**: os ARNs da saída vão para o `config.yaml` |
+| `infra/github_oidc/` | OIDC do GitHub (reaproveita o existente), role do deploy e chave KMS do state. **Único passo manual**: os ARNs da saída vão para o `config.yaml` |
 | `infra/governance/` | role que grava no DataZone, na conta de governança (aplicado à mão) |
 | `policy/` | requisitos dos arquivos de `cadastrados/` em OPA/Rego e os testes deles |
 | `pipeline/origem.yml` | buildspec das ações de publicação |
 | `scripts/publicar_metadados.py` | valida os arquivos de tabela e grava os metadados nos assets |
 | `scripts/datazone_sync.py` | dispara e acompanha o data source run |
 | `scripts/validar_cadastrados.py` | confere os arquivos de `cadastrados/` |
+| `scripts/provisionar_catalogo.py` | cria domínio, projeto, ambiente e data sources do DataZone e grava os IDs no SSM (rodado pelo deploy) |
 | `scripts/oidc_provider.py` | diz ao `infra/github_oidc` se o provedor OIDC já existe na conta |
 | `tests/`, `testes/` | testes dos scripts e scripts que executam todos os testes |
 | `docs/COMO_EXECUTAR.md` | passo a passo |

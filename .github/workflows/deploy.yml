@@ -10,7 +10,7 @@ name: deploy
 on:
   push:
     branches: [main]
-    paths: ["cadastrados/**", "infra/pipeline/**", "pipeline/**", "config.yaml"]
+    paths: ["cadastrados/**", "infra/pipeline/**", "infra/governance/**", "pipeline/**", "scripts/provisionar_catalogo.py", "config.yaml"]
   workflow_dispatch:
     inputs:
       modo:
@@ -66,26 +66,30 @@ jobs:
           role-to-assume: ${{ steps.cfg.outputs.role }}
           mask-aws-account-id: true
           aws-region: ${{ vars.AWS_REGION }}
-      - name: Descobrir o domínio do DataZone e a role de sincronização
-        working-directory: .
-        env:
-          GOVERNANCE_ACCOUNT_ID: ${{ vars.GOVERNANCE_ACCOUNT_ID }}
-        run: |
-          PROJECT=$(sed -n 's/^project:[[:space:]]*\([A-Za-z0-9_-]*\).*/\1/p' config.yaml)
-          DOMAIN_ID=$(aws datazone list-domains --query "items[?name=='$PROJECT' && status=='AVAILABLE'].id | [0]" --output text)
-          case "$DOMAIN_ID" in dzd[-_]*|dzd*) ;; *) echo "::error::domínio '$PROJECT' não encontrado em ${{ vars.AWS_REGION }} (crie-o: docs/CRIACAO_MANUAL.md)"; exit 1 ;; esac
-          ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
-          GOV="${GOVERNANCE_ACCOUNT_ID:-$ACCOUNT}"
-          ARN_PREFIX=$(aws sts get-caller-identity --query Arn --output text | cut -d: -f1-2)
-          SYNC_ROLE="$ARN_PREFIX:iam::$GOV:role/$PROJECT-datazone-sync"
-          if [ "$GOV" = "$ACCOUNT" ]; then
-            aws iam get-role --role-name "$PROJECT-datazone-sync" --query Role.Arn --output text >/dev/null \
-              || { echo "::error::role $PROJECT-datazone-sync não existe (aplique infra/governance)"; exit 1; }
-          fi
-          echo "TF_VAR_datazone_domain_id=$DOMAIN_ID" >> "$GITHUB_ENV"
-          echo "TF_VAR_datazone_sync_role_arn=$SYNC_ROLE" >> "$GITHUB_ENV"
       - uses: hashicorp/setup-terraform@v3
         with: { terraform_version: "1.11.4", terraform_wrapper: false }
+      - name: Governança (role de sincronização, mesma conta)
+        working-directory: infra/governance
+        env:
+          KMS_KEY_ARN: ${{ steps.cfg.outputs.kms }}
+        run: |
+          PROJECT=$(sed -n 's/^project:[[:space:]]*\([A-Za-z0-9_-]*\).*/\1/p' ../../config.yaml)
+          ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
+          terraform init \
+            -backend-config="bucket=${{ secrets.TFSTATE_BUCKET }}" \
+            -backend-config="key=datazone-sync/governance.tfstate" \
+            -backend-config="region=${{ vars.AWS_REGION }}" \
+            -backend-config="use_lockfile=true" \
+            -backend-config="encrypt=true" \
+            -backend-config="kms_key_id=$KMS_KEY_ARN"
+          terraform plan -out=tfplan -var="producer_account_id=$ACCOUNT"
+          if [ "${{ inputs.modo }}" != "plan" ]; then terraform apply tfplan; fi
+      - name: Provisionar o catálogo (domínio, projeto, ambiente e data sources) e gravar os IDs no SSM
+        if: inputs.modo != 'plan'
+        working-directory: .
+        run: |
+          pip install --quiet boto3 pyyaml
+          python scripts/provisionar_catalogo.py
       - name: Init (state no S3, lock nativo, criptografia com a CMK)
         env:
           KMS_KEY_ARN: ${{ steps.cfg.outputs.kms }}

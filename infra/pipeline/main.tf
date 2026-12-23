@@ -19,6 +19,12 @@ locals {
   arn     = "arn:${data.aws_partition.current.partition}"
   logs    = "/aws/codebuild/${local.project}"
 
+  # IDs gravados no SSM por scripts/provisionar_catalogo.py (rodado pelo deploy antes deste Terraform)
+  datazone_domain_id  = data.aws_ssm_parameter.domain_id.value
+  datazone_project_id = data.aws_ssm_parameter.project_id.value
+  # role criada por infra/governance, na mesma conta
+  datazone_sync_role_arn = "${local.arn}:iam::${local.account}:role/${local.project}-datazone-sync"
+
   connection_arn = var.connection_arn != "" ? var.connection_arn : aws_codestarconnections_connection.github[0].arn
 
   # cadastrados/<nome>.yaml -> uma origem. O nome do arquivo é o nome da origem.
@@ -29,20 +35,24 @@ locals {
   }
   origens = {
     for name, o in local.arquivos : name => {
-      repositorio             = tostring(o.repositorio)
-      branch                  = tostring(try(o.branch, "main"))
-      glue_database           = tostring(o.glue_database)
-      glue_database_visao     = tostring(try(o.glue_database_visao, ""))
-      glue_regiao             = tostring(try(o.glue_regiao, local.region))
-      tabela_prefixo          = tostring(try(o.tabela_prefixo, ""))
-      datazone_project        = tostring(try(o.datazone_project, ""))
-      datazone_project_id     = tostring(try(o.datazone_project_id, ""))
+      repositorio         = tostring(o.repositorio)
+      branch              = tostring(try(o.branch, "main"))
+      glue_database       = tostring(o.glue_database)
+      glue_database_visao = tostring(try(o.glue_database_visao, ""))
+      glue_regiao         = tostring(try(o.glue_regiao, local.region))
+      tabela_prefixo      = tostring(try(o.tabela_prefixo, ""))
+      datazone_project    = tostring(try(o.datazone_project, ""))
+      # arquivo com datazone_project/ID fixa o projeto; senão vale o projeto criado pelo provisionamento
+      datazone_project_id     = tostring(try(o.datazone_project_id, try(o.datazone_project, "") != "" ? "" : local.datazone_project_id))
       datazone_data_source_id = tostring(try(o.datazone_data_source_id, ""))
       owner                   = tostring(try(o.owner, ""))
       domain                  = tostring(try(o.domain, ""))
       classification          = tostring(try(o.classification, ""))
     }
   }
+
+  # data source de cada origem, gravado no SSM pelo provisionamento (arquivo com datazone_data_source_id tem prioridade)
+  data_sources = { for name, o in local.origens : name => o.datazone_data_source_id != "" ? o.datazone_data_source_id : (o.datazone_project != "" ? "" : data.aws_ssm_parameter.data_source[name].value) }
 
   # variáveis de ambiente de cada projeto CodeBuild
   projects = {
@@ -57,11 +67,11 @@ locals {
         PADRAO_OWNER            = o.owner
         PADRAO_DOMAIN           = o.domain
         PADRAO_CLASSIFICATION   = o.classification
-        DATAZONE_DOMAIN_ID      = var.datazone_domain_id
+        DATAZONE_DOMAIN_ID      = local.datazone_domain_id
         DATAZONE_PROJECT        = o.datazone_project
         DATAZONE_PROJECT_ID     = o.datazone_project_id
-        DATAZONE_DATA_SOURCE_ID = o.datazone_data_source_id
-        DATAZONE_SYNC_ROLE_ARN  = var.datazone_sync_role_arn
+        DATAZONE_DATA_SOURCE_ID = local.data_sources[name]
+        DATAZONE_SYNC_ROLE_ARN  = local.datazone_sync_role_arn
       }
     )
   }
@@ -92,6 +102,20 @@ provider "aws" {
 }
 
 data "aws_caller_identity" "current" {}
+
+# IDs criados pelo provisionamento do catálogo (scripts/provisionar_catalogo.py)
+data "aws_ssm_parameter" "domain_id" {
+  name = "/${local.project}/datazone/domain_id"
+}
+
+data "aws_ssm_parameter" "project_id" {
+  name = "/${local.project}/datazone/project_id"
+}
+
+data "aws_ssm_parameter" "data_source" {
+  for_each = { for n, o in local.origens : n => o if o.datazone_data_source_id == "" && o.datazone_project == "" }
+  name     = "/${local.project}/datazone/data_source/${each.key}"
+}
 data "aws_partition" "current" {}
 
 # ---------- Conexão com o GitHub ----------
@@ -239,7 +263,7 @@ data "aws_iam_policy_document" "publicar" {
   statement {
     sid       = "AssumeDataZoneSync"
     actions   = ["sts:AssumeRole"]
-    resources = [var.datazone_sync_role_arn]
+    resources = [local.datazone_sync_role_arn]
   }
   dynamic "statement" {
     for_each = length(local.glue_read) > 0 ? [1] : []

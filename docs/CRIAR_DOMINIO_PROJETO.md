@@ -1,3 +1,5 @@
+> **Não é mais necessário.** O deploy cria o domínio, o projeto, o ambiente e os data sources sozinho e grava os IDs no SSM (veja [COMO_EXECUTAR](COMO_EXECUTAR.md#2-o-que-o-deploy-cria-sozinho-voce-não-faz-nada)). Este guia fica como referência para criar tudo à mão.
+
 # Criar o domínio e o projeto do DataZone (manual)
 
 Faça isto se a conta de governança ainda não tem um domínio do Amazon DataZone. É feito **uma única vez**.

@@ -1,9 +1,13 @@
 # Configuração global (lida pelo Terraform via yamldecode).
-# Sem contas, ARNs ou buckets reais: esses vêm de secrets do GitHub (docs/COMO_EXECUTAR.md).
+# Sem contas nem buckets reais; os ARNs do github_oidc abaixo são a única exceção (docs/COMO_EXECUTAR.md).
 # Os databases publicados ficam em cadastrados/.
 project: catalogo-dados
 environment: prod
 region: us-east-1
+
+# Catálogo criado pelo deploy (scripts/provisionar_catalogo.py): o domínio tem o nome de "project"
+datazone:
+  project: produtor  # projeto do DataZone que recebe os data sources
 
 sync:
   timeout_seconds: 900  # tempo máximo esperando o data source run

@@ -92,6 +92,19 @@ terraform apply -var="producer_account_id=<12 dígitos>"
 
 ---
 
+### Parâmetros do SSM (criados pelo deploy)
+
+Gravados por `scripts/provisionar_catalogo.py` e lidos pelo `infra/pipeline` com `data "aws_ssm_parameter"`:
+
+| Parâmetro | Conteúdo | Vira |
+|---|---|---|
+| `/<project>/datazone/domain_id` | ID do domínio `<project>` | `DATAZONE_DOMAIN_ID` do CodeBuild |
+| `/<project>/datazone/project_id` | ID do projeto `datazone.project` | `DATAZONE_PROJECT_ID` |
+| `/<project>/datazone/data_source/<origem>` | ID do data source `glue-<origem>` | `DATAZONE_DATA_SOURCE_ID` |
+
+A role de sincronização (`DATAZONE_SYNC_ROLE_ARN`) é montada como `<project>-datazone-sync` na conta do deploy. Um arquivo de
+`cadastrados/` com `datazone_project`, `datazone_project_id` ou `datazone_data_source_id` tem prioridade sobre o SSM.
+
 ## 4. Terraform `infra/github_oidc`
 
 Arquivo: `infra/github_oidc/main.tf`. Aplicado à mão, uma vez, na conta **produtora**.
@@ -152,8 +165,7 @@ Tudo fica no nível do **repositório**. O environment `infra-prod` guarda só a
 |---|---|---|---|---|---|---|
 | 1 | `AWS_REGION` | variável | repositório | Região do deploy | ex.: `us-east-1`, igual a `region` | `config.yaml` |
 | 2 | `TFSTATE_BUCKET` | secret | repositório | Bucket do state | nome, sem `s3://` | você criou |
-| 3 | `GOVERNANCE_ACCOUNT_ID` | variável (opcional) | repositório | Conta da governança, se for outra | 12 dígitos; vazio = a mesma conta | você |
-| 5 | `CONNECTION_ARN` | secret (opcional) | repositório | Conexão com o GitHub já existente | ARN de conexão. Vazio = o deploy cria uma | console AWS |
+| 3 | `CONNECTION_ARN` | secret (opcional) | repositório | Conexão com o GitHub já existente | ARN de conexão. Vazio = o deploy cria uma | console AWS |
 
 ```powershell
 gh variable set AWS_REGION --body "us-east-1"
@@ -218,8 +230,6 @@ Saídas: `connection_arn`, `pipelines`, `codebuild_publicar_role_arn`.
 | `inputs.modo` | `apply` | Escolhe a execução manual | `completo` (padrão), `plan`. Outros são recusados. Vazio no push, que aplica | tela **Run workflow** ou `-f modo=` |
 | `TF_VAR_repositorio_datazone` | `apply` | Variável `repositorio_datazone` | `dono/repositorio` | `github.repository` |
 | `TF_VAR_connection_arn` | `apply` | Variável `connection_arn` | ARN ou vazio | `secrets.CONNECTION_ARN` |
-| `TF_VAR_datazone_domain_id` | `apply` | Variável `datazone_domain_id` | ID | descoberto: `aws datazone list-domains`, domínio com o nome do `project` |
-| `TF_VAR_datazone_sync_role_arn` | `apply` | Variável `datazone_sync_role_arn` | ARN | montado: `<project>-datazone-sync` na conta da governança (`GOVERNANCE_ACCOUNT_ID` ou a mesma) |
 | `role`, `kms` (passo `cfg`) | `apply` | Role assumida e chave usada no `terraform init` | ARN | `github_oidc` do `config.yaml` |
 | `KMS_KEY_ARN` | `apply` | Chave usada no `terraform init` | ARN | passo `cfg` |
 | `PROJECT` | `apply` | Monta o caminho do state | texto | lido de `project` no `config.yaml` |

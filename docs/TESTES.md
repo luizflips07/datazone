@@ -64,6 +64,16 @@ Saída: `0` tudo passou, `1` algum teste falhou, `2` nada falhou mas algum foi p
 | YAML inválido ou que não é um mapa | erro |
 | A pasta `cadastrados/` do projeto | válida |
 
+### Cenários do `provisionar_catalogo.py` (`tests/test_provisionar_catalogo.py`, com AWS simulada)
+
+| Cenário | Esperado |
+|---|---|
+| Primeira execução | cria roles, bucket, domínio, projeto, ambiente, data source e grava os 3 parâmetros no SSM |
+| Segunda execução | não cria nada e devolve os mesmos IDs |
+| Blueprint já habilitado à mão | mantém a configuração e não cria a role de acesso nova |
+| `glue_regiao` diferente de `region` | erro |
+| Status de falha ou tempo esgotado | erro claro |
+
 ### Cenários do `datazone_sync.resolve` (`tests/test_datazone_sync.py`)
 
 | Cenário | Esperado |
