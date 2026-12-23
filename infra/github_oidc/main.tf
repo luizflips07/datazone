@@ -202,8 +202,10 @@ data "aws_iam_policy_document" "infra" {
     actions = [
       "codestar-connections:CreateConnection", "codestar-connections:GetConnection", "codestar-connections:DeleteConnection",
       "codestar-connections:ListTagsForResource", "codestar-connections:TagResource", "codestar-connections:UntagResource",
+      "codestar-connections:PassConnection",
       "codeconnections:CreateConnection", "codeconnections:GetConnection", "codeconnections:DeleteConnection",
       "codeconnections:ListTagsForResource", "codeconnections:TagResource", "codeconnections:UntagResource",
+      "codeconnections:PassConnection",
     ]
     resources = [
       "${local.arn}:codestar-connections:${local.region}:${local.account}:connection/*",
