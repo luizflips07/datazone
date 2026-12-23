@@ -4,7 +4,7 @@ Todos os testes do projeto estão em dois scripts PowerShell.
 
 | Script | O que testa | Acessa a AWS? |
 |---|---|---|
-| `testes/testes_locais.ps1` | código, `cadastrados/`, Terraform e segurança | não |
+| `testes/testes_locais.ps1` | código, `cadastrados/`, políticas OPA, Terraform e segurança | não |
 | `testes/testes_aws.ps1` | pipelines, projetos CodeBuild e DataZone de cada database cadastrado | sim, **só leitura** |
 
 ## 1. Testes locais
@@ -23,13 +23,15 @@ Nas próximas:
 .\testes\testes_locais.ps1
 ```
 
-`-Instalar` cria o ambiente Python em `.venv` e instala as dependências e o Checkov. Nada é instalado no sistema.
+`-Instalar` cria o ambiente Python em `.venv`, instala as dependências e o Checkov, e baixa o conftest 0.56.0
+do GitHub para `.tools` (com conferência de checksum). Nada é instalado no sistema.
 
 Requisitos: Python 3.12 ou mais novo e Terraform 1.11 ou mais novo. O `terraform init` baixa o provider da AWS.
 
 | Parâmetro | Para quê |
 |---|---|
 | `-Python <caminho>` | usar outro Python |
+| `-Conftest <caminho>` | usar um conftest já instalado (sem ele e sem `.tools`, o teste OPA é pulado) |
 | `-PluginDir <pasta>` | usar providers do Terraform já baixados |
 
 ### O que é testado
@@ -39,9 +41,11 @@ Requisitos: Python 3.12 ou mais novo e Terraform 1.11 ou mais novo. O `terraform
 | 1 | pytest | os scripts de publicação, de data source run e de `cadastrados/` (com a AWS simulada) |
 | 2 | databases cadastrados | os arquivos de `cadastrados/` têm os campos obrigatórios e valores válidos |
 | 3 | ruff | erros no código Python |
-| 4 | terraform fmt | formatação |
-| 5–7 | terraform validate | sintaxe das stacks `governance`, `github_oidc` e `pipeline` |
-| 8 | Checkov | segurança do Terraform |
+| 4 | OPA: testes das políticas | os testes de `policy/cadastrados_test.rego` |
+| 5 | OPA: arquivos de `cadastrados/` | os arquivos atuais cumprem os requisitos |
+| 6 | terraform fmt | formatação |
+| 7–9 | terraform validate | sintaxe das stacks `governance`, `github_oidc` e `pipeline` |
+| 10 | Checkov | segurança do Terraform |
 
 Saída: `0` tudo passou, `1` algum teste falhou, `2` nada falhou mas algum foi pulado.
 
@@ -99,7 +103,8 @@ Outros parâmetros: `-Region` (padrão `sa-east-1`). Para cada arquivo de `cadas
 |---|---|
 | Credencial AWS | `sts get-caller-identity` responde |
 | `cadastrados/` | há ao menos um arquivo |
-| Pipeline `<project>-origem-<origem>` | existe |
+| Pipeline `<project>-publicar` | existe |
+| Projeto CodeBuild `<project>-origem-<origem>` (um por arquivo) | existe |
 | Projeto CodeBuild | existe |
 | Última execução | nenhum estágio terminou em `Failed` ou `Stopped` |
 | Data source do DataZone | status `READY` ou `RUNNING` |

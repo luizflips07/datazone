@@ -4,7 +4,7 @@
 #   .\testes\testes_aws.ps1 -DomainId dzd-xxx
 #   ... -Tabela dynamodb_clientes     confere tambem que a tabela esta publicada no catalogo
 #
-# Para cada arquivo de cadastrados/ confere: pipeline, projeto CodeBuild, ultima execucao e data source.
+# Confere o pipeline unico e, para cada arquivo de cadastrados/: projeto CodeBuild, acoes no pipeline e data source.
 # Saida: 0 = tudo passou | 1 = algum teste falhou
 param(
     [Parameter(Mandatory)] [string] $DomainId,
@@ -47,21 +47,25 @@ if (-not $quem) { exit 1 }
 $arquivos = @(Get-ChildItem (Join-Path $raiz "cadastrados") -Filter *.yaml)
 Add-Resultado "cadastrados/ tem ao menos um database" ($arquivos.Count -gt 0) "$($arquivos.Count) arquivo(s)"
 
+# Um unico pipeline para todos os repositorios
+$pipeline = "$projeto-publicar"
+$p = Get-Json { aws codepipeline get-pipeline --region $Region --name $pipeline --output json }
+Add-Resultado "pipeline $pipeline existe" ($null -ne $p)
+$estado = Get-Json { aws codepipeline get-pipeline-state --region $Region --name $pipeline --output json }
+
 foreach ($arquivo in $arquivos) {
     $origem = $arquivo.BaseName
     $texto = Get-Content $arquivo.FullName -Raw
-    $pipeline = "$projeto-origem-$origem"
 
-    $p = Get-Json { aws codepipeline get-pipeline --region $Region --name $pipeline --output json }
-    Add-Resultado "[$origem] pipeline $pipeline existe" ($null -ne $p)
-
-    $b = Get-Json { aws codebuild batch-get-projects --region $Region --names $pipeline --output json }
+    $nomeBuild = "$projeto-origem-$origem"
+    $b = Get-Json { aws codebuild batch-get-projects --region $Region --names $nomeBuild --output json }
     Add-Resultado "[$origem] projeto CodeBuild existe" ($b -and @($b.projects).Count -eq 1)
 
-    $estado = Get-Json { aws codepipeline get-pipeline-state --region $Region --name $pipeline --output json }
-    $ultima = if ($estado) { @($estado.stageStates | ForEach-Object { $_.latestExecution.status }) } else { @() }
-    $ok = $ultima.Count -gt 0 -and -not ($ultima | Where-Object { $_ -in "Failed", "Stopped" })
-    Add-Resultado "[$origem] ultima execucao sem falha" $ok "estagios: $($ultima -join ', ')"
+    $acoes = @()
+    if ($estado) { $acoes = @($estado.stageStates | ForEach-Object { $_.actionStates } | Where-Object { $_.actionName -in "origem-$origem", "publicar-$origem" }) }
+    $status = @($acoes | ForEach-Object { $_.latestExecution.status })
+    $ok = $acoes.Count -eq 2 -and -not ($status | Where-Object { $_ -in "Failed", "Stopped" })
+    Add-Resultado "[$origem] fonte e publicacao no pipeline, sem falha" $ok "acoes: $($status -join ', ')"
 
     $dsId = Get-Campo $texto "datazone_data_source_id"
     $ds = Get-Json { aws datazone get-data-source --region $Region --domain-identifier $DomainId --identifier $dsId --output json }

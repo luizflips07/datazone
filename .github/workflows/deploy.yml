@@ -1,10 +1,11 @@
 name: deploy
 
-# Cria/atualiza os recursos que publicam metadados: um CodePipeline por arquivo de cadastrados/.
+# Cria/atualiza os recursos que publicam metadados: UM CodePipeline para todos os repositórios de cadastrados/.
 # Este fluxo só cria recursos. Quem publica no DataZone é cada pipeline, disparado por push em tables/*.yaml
-# do repositório informado no arquivo (docs/CODEPIPELINE.md).
+# de qualquer repositório cadastrado (docs/CODEPIPELINE.md).
+# Não há aprovação dentro do workflow: a barreira é a aprovação do Pull Request que muda a main.
 #
-# Dispara em push na main que mude cadastrados/, infra/pipeline, pipeline/ ou config.yaml, ou à mão:
+# Dispara em push na main (merge do PR) que mude cadastrados/, infra/pipeline, pipeline/ ou config.yaml, ou à mão:
 # Actions > deploy > Run workflow (modo plan só mostra o que mudaria).
 on:
   push:
@@ -40,7 +41,7 @@ jobs:
   apply:
     needs: validar
     runs-on: ubuntu-latest
-    environment: infra-prod # aprovação manual configurada no environment
+    environment: infra-prod # só liga a role da AWS a este environment (OIDC); sem aprovação
     env:
       TF_VAR_repositorio_datazone: ${{ github.repository }}
       TF_VAR_connection_arn: ${{ secrets.CONNECTION_ARN }}

@@ -16,21 +16,24 @@ flowchart LR
         B["outro repositório<br/>tables/*.yaml"]
     end
     D["Este repositório<br/>cadastrados/*.yaml + código"]
-    A -->|push| PA["CodePipeline<br/>origem-dynamodb"]
-    B -->|push| PB["CodePipeline<br/>origem-outro"]
-    D -.->|código| PA
-    D -.->|código| PB
-    PA --> DZ["Asset no DataZone"]
-    PB --> DZ
+    A -->|push| P["CodePipeline único<br/>publicar"]
+    B -->|push| P
+    D -.->|código| P
+    P --> DZ["Assets no DataZone"]
 ```
 
-Existe **um pipeline por arquivo de `cadastrados/`**:
+Existe **um único pipeline para todos os repositórios** de `cadastrados/`:
 
 | Pipeline | Dispara quando | Estágios |
 |---|---|---|
-| `<project>-origem-<nome>` | muda `tables/*.yaml` no repositório do arquivo | Source → Validar → PublicarDataZone |
+| `<project>-publicar` | muda `tables/*.yaml` em qualquer repositório cadastrado | Source → Publicar |
 
-Quem cria esses pipelines é o workflow `deploy` do GitHub Actions. Ele só cria os recursos. Quem publica é o pipeline.
+- **Source:** uma ação para este repositório (código) e uma por arquivo de `cadastrados/`. Cada repositório tem o seu gatilho, restrito a `tables/*.yaml` e à branch dele.
+- **Publicar:** uma ação CodeBuild por arquivo, em paralelo. Uma falha num repositório não impede os outros de publicar.
+- Qualquer push inicia uma execução que passa por **todos** os repositórios. A publicação é idempotente, então os que não mudaram terminam sem criar revisão (cada um ainda dispara o data source run).
+- Execuções são enfileiradas (`QUEUED`), na ordem dos pushes.
+
+Quem cria esse pipeline é o workflow `deploy` do GitHub Actions. Ele só cria os recursos. Quem publica é o pipeline.
 
 ## Cadastrar um database
 
@@ -49,20 +52,24 @@ O modelo está em [`cadastrados/exemplo.yaml.example`](../cadastrados/exemplo.ya
 | `datazone_data_source_id` | sim | data source Glue desse database |
 | `owner`, `domain`, `classification` | não | valores usados quando o arquivo da tabela não informa |
 
-Confira antes de enviar:
+Confira antes de enviar (o `validate` roda as duas verificações, a segunda em OPA/Rego):
 
 ```powershell
 python scripts/validar_cadastrados.py
 ```
 
-Depois do push na `main`, o `deploy` cria o pipeline (passo de aprovação incluído). Para remover um database,
-apague o arquivo: o pipeline e o projeto CodeBuild são destruídos, e os assets já publicados continuam no DataZone.
+Os requisitos também estão em `policy/cadastrados.rego`: campos obrigatórios, campos desconhecidos, formato de
+`repositorio` e de `glue_regiao`, `classification` válida e valores de exemplo.
 
-## O que o pipeline de uma origem faz
+Depois do push na `main`, o `deploy` atualiza o pipeline: acrescenta a fonte e a ação do repositório novo. Para remover um database,
+apague o arquivo: a ação e o projeto CodeBuild são removidos, e os assets já publicados continuam no DataZone.
 
-1. **Source:** baixa a origem e o código deste repositório.
-2. **Validar:** confere todos os arquivos em `tables/`. Subpastas, como `_examples`, são ignoradas.
-3. **PublicarDataZone:**
+## O que a ação de publicação de cada repositório faz
+
+1. **Source:** baixa o repositório de origem e o código deste repositório.
+2. **Validar:** confere todos os arquivos em `tables/`. Subpastas, como `_examples`, são ignoradas. Arquivo inválido
+   falha a ação desse repositório antes de qualquer publicação.
+3. **Publicar:**
    1. espera as tabelas existirem no Glue (até 30 minutos), porque quem as cria é o deploy da própria origem;
    2. roda o data source do DataZone, que cria os assets;
    3. grava os metadados do arquivo em cada asset e publica a revisão nova.
@@ -125,8 +132,8 @@ O passo a passo completo, com secrets e environment do GitHub, está em [COMO_EX
    `gha-<project>-infra`, usada pelo `deploy`.
 3. **DataZone:** crie o data source Glue de cada database, com **publicação automática**, e deixe a role
    `<project>-datazone-sync` como membro do projeto dono dele.
-4. **GitHub:** cadastre os secrets, crie o environment `infra-prod` (com aprovação) e envie o código para a `main`.
-5. **Cadastrar:** crie os arquivos em `cadastrados/`. O `deploy` cria os pipelines.
+4. **GitHub:** cadastre os secrets, crie o environment `infra-prod` (sem aprovação; a aprovação é a do PR) e envie o código para a `main`.
+5. **Cadastrar:** crie os arquivos em `cadastrados/`. O `deploy` cria o pipeline e os projetos CodeBuild.
 6. **Conexão:** a conexão com o GitHub nasce **pendente**. No console da AWS: **Developer Tools → Settings →
    Connections**, abra a conexão, clique em **Update pending connection** e dê acesso a este repositório e a cada origem.
 7. **Primeira execução:** no CodePipeline, abra o pipeline e clique em **Release change**.
@@ -139,6 +146,8 @@ Sem o GitHub Actions, aplique `infra/pipeline` à mão: veja [CRIACAO_MANUAL.md]
 - O data source do DataZone lê o Glue da região do ambiente dele. Uma origem em outra região precisa de um
   ambiente do DataZone nessa região.
 - Apagar um arquivo em `tables/` não remove o asset.
+- `cadastrados/` precisa ter ao menos um arquivo `.yaml`: sem nenhum, o pipeline não é criado e o `terraform validate` falha.
+- Um pipeline aceita até 50 ações por estágio, então até cerca de 49 repositórios cadastrados.
 
 ## Problemas comuns
 

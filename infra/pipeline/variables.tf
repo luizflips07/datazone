@@ -34,7 +34,7 @@ output "connection_arn" {
 }
 
 output "pipelines" {
-  value = [for p in aws_codepipeline.origem : p.name]
+  value = aws_codepipeline.publicar[*].name
 }
 
 output "codebuild_publicar_role_arn" {

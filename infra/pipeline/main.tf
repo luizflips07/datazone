@@ -1,6 +1,6 @@
 # CodePipeline + CodeBuild que PUBLICAM metadados no DataZone. Este código só cria os recursos:
-# um pipeline para cada arquivo de cadastrados/. Quem publica é o pipeline, disparado por push em
-# tables/*.yaml do repositório informado no arquivo. Nada aqui cria database ou tabela.
+# UM pipeline para todos os repositórios de cadastrados/ e um projeto CodeBuild por arquivo. Quem publica é o
+# pipeline, disparado por push em tables/*.yaml de qualquer repositório cadastrado. Nada aqui cria database ou tabela.
 #
 # Aplicado pelo workflow deploy (GitHub Actions, com aprovação) ou à mão.
 terraform {
@@ -49,6 +49,7 @@ locals {
       o.glue_database_visao == "" ? {} : { GLUE_DATABASE_VISAO = o.glue_database_visao },
       {
         ORIGEM_NOME             = name
+        ARTIFACT_ORIGEM         = "origem_${replace(name, "-", "_")}" # pasta CODEBUILD_SRC_DIR_<artefato> do repositório
         GLUE_DATABASE           = o.glue_database
         GLUE_REGIAO             = o.glue_regiao
         TABELA_PREFIXO          = o.tabela_prefixo
@@ -62,6 +63,15 @@ locals {
       }
     )
   }
+
+  # erros nos arquivos de cadastrados/ (a validação completa roda antes, em scripts/validar_cadastrados.py)
+  origens_invalidas = flatten([
+    for name, o in local.origens : concat(
+      can(regex("^[a-z0-9-]{1,30}$", name)) ? [] : ["${name}.yaml: o nome do arquivo (origem) tem até 30 caracteres: minúsculas, números e hífen"],
+      can(regex("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", o.repositorio)) ? [] : ["${name}.yaml: repositorio deve estar no formato dono/repositorio"],
+      o.classification == "" || contains(["public", "internal", "confidential", "restricted"], o.classification) ? [] : ["${name}.yaml: classification inválida"],
+    )
+  ])
 
   # tabelas Glue que o CodeBuild de publicação precisa ler
   glue_read = distinct(flatten([
@@ -336,10 +346,13 @@ resource "aws_iam_role_policy" "pipeline" {
   policy = data.aws_iam_policy_document.pipeline.json
 }
 
-# ---------- Um pipeline por arquivo de cadastrados/ ----------
-resource "aws_codepipeline" "origem" {
-  for_each       = local.origens
-  name           = "${local.project}-origem-${each.key}"
+# ---------- Um único pipeline para todos os repositórios de cadastrados/ ----------
+# Source: este repositório (código) + um repositório por arquivo. Publicar: um CodeBuild por arquivo, em paralelo.
+# Um push em tables/*.yaml de qualquer repositório cadastrado inicia uma execução; a publicação é idempotente,
+# então os demais repositórios terminam sem mudança. Uma falha num repositório não impede os outros de publicar.
+resource "aws_codepipeline" "publicar" {
+  count          = length(local.origens) > 0 ? 1 : 0
+  name           = "${local.project}-publicar"
   role_arn       = aws_iam_role.pipeline.arn
   pipeline_type  = "V2"
   execution_mode = "QUEUED"
@@ -353,17 +366,20 @@ resource "aws_codepipeline" "origem" {
     }
   }
 
-  # só arquivo novo ou alterado em tables/ do repositório de origem dispara
-  trigger {
-    provider_type = "CodeStarSourceConnection"
-    git_configuration {
-      source_action_name = "origem"
-      push {
-        branches {
-          includes = [each.value.branch]
-        }
-        file_paths {
-          includes = ["tables/*.yaml"]
+  # só arquivo novo ou alterado em tables/ do repositório de cada origem dispara
+  dynamic "trigger" {
+    for_each = local.origens
+    content {
+      provider_type = "CodeStarSourceConnection"
+      git_configuration {
+        source_action_name = "origem-${trigger.key}"
+        push {
+          branches {
+            includes = [trigger.value.branch]
+          }
+          file_paths {
+            includes = ["tables/*.yaml"]
+          }
         }
       }
     }
@@ -371,20 +387,8 @@ resource "aws_codepipeline" "origem" {
 
   stage {
     name = "Source"
-    action {
-      name             = "origem"
-      category         = "Source"
-      owner            = "AWS"
-      provider         = "CodeStarSourceConnection"
-      version          = "1"
-      output_artifacts = ["origem"]
-      configuration = {
-        ConnectionArn    = local.connection_arn
-        FullRepositoryId = each.value.repositorio
-        BranchName       = each.value.branch
-      }
-    }
-    # o código vem deste repositório, mas um push nele não dispara o pipeline da origem
+
+    # o código vem deste repositório, mas um push nele não dispara o pipeline
     action {
       name             = "codigo"
       category         = "Source"
@@ -399,26 +403,40 @@ resource "aws_codepipeline" "origem" {
         DetectChanges    = "false"
       }
     }
+
+    dynamic "action" {
+      for_each = local.origens
+      content {
+        name             = "origem-${action.key}"
+        category         = "Source"
+        owner            = "AWS"
+        provider         = "CodeStarSourceConnection"
+        version          = "1"
+        output_artifacts = ["origem_${replace(action.key, "-", "_")}"]
+        configuration = {
+          ConnectionArn    = local.connection_arn
+          FullRepositoryId = action.value.repositorio
+          BranchName       = action.value.branch
+        }
+      }
+    }
   }
 
-  dynamic "stage" {
-    for_each = [
-      { name = "Validar", step = "validar" },
-      { name = "PublicarDataZone", step = "publicar" },
-    ]
-    content {
-      name = stage.value.name
-      action {
-        name            = stage.value.step
+  stage {
+    name = "Publicar"
+
+    dynamic "action" {
+      for_each = local.origens
+      content {
+        name            = "publicar-${action.key}"
         category        = "Build"
         owner           = "AWS"
         provider        = "CodeBuild"
         version         = "1"
-        input_artifacts = ["codigo", "origem"]
+        input_artifacts = ["codigo", "origem_${replace(action.key, "-", "_")}"]
         configuration = {
-          ProjectName          = aws_codebuild_project.this["origem-${each.key}"].name
-          PrimarySource        = "codigo"
-          EnvironmentVariables = jsonencode([{ name = "ETAPA", value = stage.value.step, type = "PLAINTEXT" }])
+          ProjectName   = aws_codebuild_project.this["origem-${action.key}"].name
+          PrimarySource = "codigo"
         }
       }
     }
@@ -426,16 +444,8 @@ resource "aws_codepipeline" "origem" {
 
   lifecycle {
     precondition {
-      condition     = can(regex("^[a-z0-9-]{1,30}$", each.key))
-      error_message = "cadastrados/${each.key}.yaml: o nome do arquivo (origem) tem até 30 caracteres, minúsculas, números e hífen."
-    }
-    precondition {
-      condition     = can(regex("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", each.value.repositorio))
-      error_message = "cadastrados/${each.key}.yaml: repositorio deve estar no formato dono/repositorio."
-    }
-    precondition {
-      condition     = each.value.classification == "" || contains(["public", "internal", "confidential", "restricted"], each.value.classification)
-      error_message = "cadastrados/${each.key}.yaml: classification deve ser public, internal, confidential ou restricted."
+      condition     = length(local.origens_invalidas) == 0
+      error_message = "cadastrados/: ${join("; ", local.origens_invalidas)}"
     }
   }
 

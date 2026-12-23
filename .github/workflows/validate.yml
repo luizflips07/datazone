@@ -3,7 +3,7 @@ name: validate
 # Estágio 1. Roda nos PRs e é reaproveitado pelo deploy (workflow_call). Não usa credencial AWS.
 on:
   pull_request:
-    paths: ["infra/**", "cadastrados/**", "pipeline/**", "scripts/**", "tests/**", "config.yaml"]
+    paths: ["infra/**", "cadastrados/**", "policy/**", "pipeline/**", "scripts/**", "tests/**", "config.yaml"]
   workflow_call: {}
 
 permissions:
@@ -21,6 +21,18 @@ jobs:
       - run: pytest -q
       - name: Databases cadastrados
         run: python scripts/validar_cadastrados.py
+
+  metadados:
+    name: requisitos dos cadastrados (OPA/conftest)
+    runs-on: ubuntu-latest
+    env:
+      CONFTEST: docker run --rm -v ${{ github.workspace }}:/project openpolicyagent/conftest:v0.56.0
+    steps:
+      - uses: actions/checkout@v4
+      - name: Testes das políticas
+        run: $CONFTEST verify --policy policy
+      - name: Arquivos de cadastrados/
+        run: $CONFTEST test --parser yaml --policy policy $(ls cadastrados/*.yaml)
 
   terraform:
     runs-on: ubuntu-latest

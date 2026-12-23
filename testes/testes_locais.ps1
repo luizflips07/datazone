@@ -1,23 +1,45 @@
 # Testes locais: nao acessam a AWS. Ver docs/TESTES.md.
-#   .\testes\testes_locais.ps1 -Instalar    (1a vez: cria .venv com as dependencias)
+#   .\testes\testes_locais.ps1 -Instalar    (1a vez: cria .venv e baixa o conftest em .tools)
 #   .\testes\testes_locais.ps1
 # Saida: 0 = tudo passou | 1 = algum teste falhou | 2 = nada falhou, mas algum teste foi pulado
 param(
     [switch] $Instalar,
     [string] $Python,      # padrao: .venv do projeto, senao o python do PATH
+    [string] $Conftest,    # padrao: .tools, senao PATH, senao Docker
     [string] $PluginDir    # providers do Terraform ja baixados (opcional)
 )
 $ErrorActionPreference = "Stop"
 $raiz = Split-Path -Parent $PSScriptRoot
+$versaoConftest = "0.56.0"
 $venvPython = Join-Path $raiz ".venv\Scripts\python.exe"
+$conftestLocal = Join-Path $raiz ".tools\conftest.exe"
 
 if ($Instalar) {
     if (-not (Test-Path $venvPython)) { & python -m venv (Join-Path $raiz ".venv") }
     & $venvPython -m pip install -q -r (Join-Path $raiz "requirements-dev.txt") checkov
     if ($LASTEXITCODE -ne 0) { throw "falha no pip install" }
+    if (-not (Test-Path $conftestLocal)) {
+        $tools = Join-Path $raiz ".tools"
+        New-Item -ItemType Directory -Force $tools | Out-Null
+        $zip = "conftest_${versaoConftest}_Windows_x86_64.zip"
+        $base = "https://github.com/open-policy-agent/conftest/releases/download/v$versaoConftest"
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        Invoke-WebRequest "$base/$zip" -OutFile (Join-Path $tools $zip) -UseBasicParsing
+        Invoke-WebRequest "$base/checksums.txt" -OutFile (Join-Path $tools "checksums.txt") -UseBasicParsing
+        $linha = Get-Content (Join-Path $tools "checksums.txt") | Where-Object { $_.EndsWith(" $zip") }
+        $esperado = ($linha -split "\s+")[0]
+        $obtido = (Get-FileHash (Join-Path $tools $zip) -Algorithm SHA256).Hash
+        if ($obtido -ne $esperado) { throw "checksum do conftest nao confere" }
+        Expand-Archive (Join-Path $tools $zip) -DestinationPath $tools -Force
+    }
 }
 
 if (-not $Python) { $Python = if (Test-Path $venvPython) { $venvPython } else { "python" } }
+
+if (-not $Conftest) {
+    if (Test-Path $conftestLocal) { $Conftest = $conftestLocal }
+    elseif (Get-Command conftest -ErrorAction SilentlyContinue) { $Conftest = "conftest" }
+}
 
 # Daqui em diante o resultado vem do codigo de saida de cada ferramenta
 $ErrorActionPreference = "Continue"
@@ -57,7 +79,16 @@ try {
     if (Test-PyModulo "ruff") { Invoke-Teste "ruff (lint)" { & $Python -m ruff check --no-cache scripts tests } }
     else { Add-Resultado "ruff (lint)" "PULADO" "ruff nao instalado (use -Instalar)" }
 
-    # ---------- 2. Terraform ----------
+    # ---------- 2. Requisitos dos cadastrados (OPA/conftest) ----------
+    if ($Conftest) {
+        Invoke-Teste "OPA: testes das politicas" { & $Conftest verify --policy policy --no-color }
+        $arquivos = @(Get-ChildItem cadastrados\*.yaml | ForEach-Object { "cadastrados/$($_.Name)" })
+        Invoke-Teste "OPA: arquivos de cadastrados/" { & $Conftest test --parser yaml --policy policy --no-color @arquivos }
+    } else {
+        Add-Resultado "OPA (conftest)" "PULADO" "conftest nao encontrado (use -Instalar)"
+    }
+
+    # ---------- 3. Terraform ----------
     if (Get-Command terraform -ErrorAction SilentlyContinue) {
         Invoke-Teste "terraform fmt" { terraform fmt -check -recursive infra }
 
@@ -65,6 +96,7 @@ try {
         $copia = Join-Path $temp "tf"
         New-Item -ItemType Directory $copia | Out-Null
         Copy-Item config.yaml $copia
+        Copy-Item cadastrados $copia -Recurse
         Copy-Item infra $copia -Recurse
         foreach ($stack in "governance", "github_oidc", "pipeline") {
             Invoke-Teste "terraform validate ($stack)" {
@@ -81,7 +113,7 @@ try {
         Add-Resultado "terraform fmt / validate" "PULADO" "terraform nao instalado"
     }
 
-    # ---------- 3. Checkov ----------
+    # ---------- 4. Checkov ----------
     if (Test-PyModulo "checkov") {
         Invoke-Teste "checkov (seguranca do Terraform)" {
             & $Python -c "import sys; from checkov.main import Checkov; sys.exit(Checkov(argv=sys.argv[1:]).run())" -d infra --framework terraform --skip-download --quiet --compact

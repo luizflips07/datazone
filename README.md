@@ -7,7 +7,7 @@ Há duas partes, com responsabilidades separadas:
 
 | Parte | O que faz | Onde roda |
 |---|---|---|
-| **Criar os recursos** | para cada arquivo de `cadastrados/`, cria um CodePipeline, um projeto CodeBuild e as roles | workflow `deploy` (GitHub Actions, com aprovação) |
+| **Criar os recursos** | cria **um único CodePipeline** para todos os repositórios de `cadastrados/`, um projeto CodeBuild por arquivo e as roles | workflow `deploy` (GitHub Actions), depois do merge do PR |
 | **Publicar** | leva os metadados dos arquivos `tables/*.yaml` de outro repositório para os assets do DataZone | CodePipeline, disparado por push nesse outro repositório |
 
 Para configurar e rodar, siga o **[passo a passo](docs/COMO_EXECUTAR.md)**. Ele parte do zero, em qualquer conta AWS
@@ -18,20 +18,20 @@ e repositório GitHub: nenhum valor de uma conta específica fica no código.
 ```mermaid
 flowchart LR
     subgraph R["Este repositório"]
-        C["cadastrados/*.yaml<br/>um arquivo por database"] -->|push na main| D["GitHub Actions<br/>deploy, com aprovação"]
+        C["cadastrados/*.yaml<br/>um arquivo por database"] -->|push na main| D["GitHub Actions<br/>deploy, após o merge do PR"]
     end
-    D -->|terraform apply| P["CodePipeline<br/>origem-NOME, um por arquivo"]
+    D -->|terraform apply| P["CodePipeline único<br/>publicar"]
     subgraph O["Repositórios de dados"]
         T["tables/*.yaml"]
     end
     T -->|push, só tables/*.yaml| P
-    P -->|Validar, PublicarDataZone| DZ["Amazon DataZone<br/>assets e metadados"]
+    P -->|Publicar, uma ação por repositório| DZ["Amazon DataZone<br/>assets e metadados"]
     DZ -.->|lê as tabelas já existentes| G[("Glue Data Catalog")]
 ```
 
 1. Você cadastra um database: cria `cadastrados/<origem>.yaml` com o repositório, o database Glue e os IDs do DataZone.
-2. O push na `main` roda o `deploy`: valida, espera a aprovação e cria o pipeline `<project>-origem-<origem>`.
-3. Quando alguém cria ou altera um arquivo em `tables/` do repositório informado, esse pipeline roda sozinho.
+2. O merge do PR na `main` roda o `deploy`: valida e aplica o Terraform, sem outra aprovação. Ele cria (ou atualiza) o pipeline único `<project>-publicar` e o projeto CodeBuild `<project>-origem-<origem>`.
+3. Quando alguém cria ou altera um arquivo em `tables/` de qualquer repositório cadastrado, o pipeline roda sozinho.
 4. O pipeline confere os arquivos, espera as tabelas existirem no Glue, roda o data source do DataZone e grava os
    metadados em cada asset.
 
@@ -58,11 +58,11 @@ Os campos opcionais (`branch`, `glue_database_visao`, `glue_regiao`, `tabela_pre
 
 | Como | O que acontece |
 |---|---|
-| Pull Request | roda só o `validate`: ruff, pytest, `cadastrados/`, `terraform fmt`/`validate` e Checkov |
-| Push na `main` que muda `cadastrados/`, `infra/pipeline/`, `pipeline/` ou `config.yaml` | `deploy` completo, com aprovação do environment `infra-prod` |
+| Pull Request | roda só o `validate`: ruff, pytest, `cadastrados/`, OPA/conftest, `terraform fmt`/`validate` e Checkov |
+| Push na `main` que muda `cadastrados/`, `infra/pipeline/`, `pipeline/` ou `config.yaml` | `deploy` completo, sem aprovação extra: vale a aprovação do PR |
 | Manual, modo `completo` | igual ao push |
 | Manual, modo `plan` | mostra o que mudaria, sem alterar nada |
-| Push em `tables/*.yaml` de um repositório cadastrado | o pipeline dele publica no DataZone |
+| Push em `tables/*.yaml` de um repositório cadastrado | o pipeline `<project>-publicar` roda e publica no DataZone |
 
 A execução manual fica em **Actions → deploy → Run workflow**.
 
@@ -77,7 +77,8 @@ A execução manual fica em **Actions → deploy → Run workflow**.
 | `infra/pipeline/` | CodePipeline, CodeBuild, roles, bucket de artefatos e chave KMS |
 | `infra/github_oidc/` | OIDC do GitHub, role do deploy e chave KMS do state (aplicado à mão) |
 | `infra/governance/` | role que grava no DataZone, na conta de governança (aplicado à mão) |
-| `pipeline/origem.yml` | buildspec dos pipelines de publicação |
+| `policy/` | requisitos dos arquivos de `cadastrados/` em OPA/Rego e os testes deles |
+| `pipeline/origem.yml` | buildspec das ações de publicação |
 | `scripts/publicar_metadados.py` | valida os arquivos de tabela e grava os metadados nos assets |
 | `scripts/datazone_sync.py` | dispara e acompanha o data source run |
 | `scripts/validar_cadastrados.py` | confere os arquivos de `cadastrados/` |
@@ -91,7 +92,7 @@ A execução manual fica em **Actions → deploy → Run workflow**.
 
 ## Segurança
 
-- Sem chaves de acesso no GitHub: autenticação por OIDC, restrita a este repositório e ao environment `infra-prod`.
+- Sem chaves de acesso no GitHub: autenticação por OIDC, restrita a este repositório e ao environment `infra-prod` (sem aprovação própria).
 - Todas as políticas IAM são só de **permissão** (`Allow`), limitadas aos recursos com o prefixo do projeto.
 - A role do deploy cria pipelines, mas não lê Glue, DataZone nem dados.
 - O CodeBuild só lê as tabelas Glue dos databases cadastrados e assume a role de governança.
@@ -103,4 +104,4 @@ A execução manual fica em **Actions → deploy → Run workflow**.
   da governança usa `Resource: "*"`. O limite vem de a role ser membro apenas dos projetos donos dos data sources.
 - Os databases e as tabelas precisam existir antes: este repositório não os cria.
 - Apagar um arquivo de `cadastrados/` remove o pipeline, mas não os assets já publicados.
-- A role do deploy pode criar roles `<project>-*`. A aprovação do environment `infra-prod` é a barreira contra uso indevido.
+- A role do deploy pode criar roles `<project>-*`. A barreira contra uso indevido é a aprovação do Pull Request: proteja a `main` exigindo PR aprovado.

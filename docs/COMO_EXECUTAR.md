@@ -142,10 +142,12 @@ gh repo create <dono>/<repositorio> --private --source . --remote origin
 ```
 
 No GitHub, em **Settings → Environments → New environment**, crie `infra-prod` com *Deployment branches*: somente
-`main` e *Required reviewers*: quem aprova o deploy. Em repositório privado, *Required reviewers* depende do plano do
-GitHub; sem essa opção, o deploy roda sem pedir aprovação.
+`main` e **sem** *Required reviewers*: o environment só liga a role da AWS ao workflow. A barreira é a aprovação do
+Pull Request: proteja a `main` (**Settings → Branches**) exigindo PR aprovado antes do merge.
 
 ## 6. Cadastrar variáveis e secrets
+
+Todos ficam no **repositório** (visíveis para todos os workflows). O environment `infra-prod` não guarda secrets.
 
 ```powershell
 gh variable set AWS_REGION --body "sa-east-1"
@@ -156,25 +158,25 @@ gh secret set TFSTATE_BUCKET --body "<BUCKET_STATE>"
 ```
 
 ```powershell
-gh secret set INFRA_DEPLOY_ROLE_ARN --env infra-prod --body "<infra_role_arn do passo 4>"
+gh secret set INFRA_DEPLOY_ROLE_ARN --body "<infra_role_arn do passo 4>"
 ```
 
 ```powershell
-gh secret set TFSTATE_KMS_KEY_ARN --env infra-prod --body "<kms_key_arn do passo 4>"
+gh secret set TFSTATE_KMS_KEY_ARN --body "<kms_key_arn do passo 4>"
 ```
 
 ```powershell
-gh secret set DATAZONE_SYNC_ROLE_ARN --env infra-prod --body "<sync_role_arn do passo 3>"
+gh secret set DATAZONE_SYNC_ROLE_ARN --body "<sync_role_arn do passo 3>"
 ```
 
 ```powershell
-gh secret set DATAZONE_DOMAIN_ID --env infra-prod --body "<dzd-...>"
+gh secret set DATAZONE_DOMAIN_ID --body "<dzd-...>"
 ```
 
 Opcional, se já existe uma conexão CodeConnections com o GitHub (sem ela, o deploy cria uma):
 
 ```powershell
-gh secret set CONNECTION_ARN --env infra-prod --body "<arn da conexão>"
+gh secret set CONNECTION_ARN --body "<arn da conexão>"
 ```
 
 ## 7. Cadastrar os databases e enviar o código
@@ -192,8 +194,8 @@ Envie o código:
 git push -u origin main
 ```
 
-O push dispara o `deploy`. Aprove o environment `infra-prod` em **Review deployments**. Ao terminar, os pipelines
-`<project>-origem-<origem>` existem.
+O push dispara o `deploy`, sem aprovação extra. Ao terminar, existem o pipeline `<project>-publicar` e um projeto
+CodeBuild `<project>-origem-<origem>` por arquivo.
 
 ## 8. Autorizar a conexão com o GitHub
 
@@ -209,15 +211,14 @@ CodePipeline, abra cada pipeline e clique em **Release change** para a primeira 
 
 1. Crie uma branch e adicione ou altere um arquivo em `cadastrados/`.
 2. Abra um Pull Request. O workflow `validate` confere tudo, sem acessar a AWS.
-3. Faça o merge na `main`. O workflow `deploy` começa sozinho.
-4. Aprove o job `apply` em **Review deployments**.
+3. Peça a aprovação do PR e faça o merge na `main`. O workflow `deploy` começa sozinho e aplica.
 
 O disparo automático acontece quando muda algo em `cadastrados/`, `infra/pipeline/`, `pipeline/` ou no `config.yaml`.
 
 ### Publicar metadados (feito pelo pipeline)
 
 Em um repositório cadastrado, crie ou altere `tables/<tabela>.yaml` e faça push na branch informada. O pipeline
-`<project>-origem-<origem>` dispara sozinho. Acompanhe no console: **CodePipeline → Pipelines**.
+`<project>-publicar` dispara sozinho. Acompanhe no console: **CodePipeline → Pipelines**.
 
 ### Manual, pelo site do GitHub
 
@@ -226,14 +227,12 @@ Em um repositório cadastrado, crie ou altere `tables/<tabela>.yaml` e faça pus
 3. Clique em **Run workflow**.
 4. Deixe a branch **main** e escolha o **modo**.
 5. Clique no botão verde **Run workflow**.
-6. Abra a execução que apareceu e aprove o environment quando for pedido.
+6. Abra a execução que apareceu e acompanhe.
 
 | Modo | O que faz | Quando usar |
 |---|---|---|
 | `completo` | validar → apply | recriar ou atualizar os pipelines |
 | `plan` | validar → `terraform plan` (não altera nada) | ver o que mudaria |
-
-O modo `plan` também pede a aprovação do `infra-prod`, porque usa a role dele.
 
 ### Manual, pelo terminal
 
@@ -289,6 +288,16 @@ pytest -q
 python scripts/validar_cadastrados.py
 ```
 
+Requisitos dos arquivos de `cadastrados/` (OPA; precisa do Docker rodando):
+
+```powershell
+docker run --rm -v "${PWD}:/project" openpolicyagent/conftest:v0.56.0 verify --policy policy
+```
+
+```powershell
+docker run --rm -v "${PWD}:/project" openpolicyagent/conftest:v0.56.0 test --parser yaml --policy policy cadastrados/dynamodb.yaml
+```
+
 ```powershell
 terraform fmt -check -recursive infra
 ```
@@ -328,9 +337,8 @@ Troque `publicar` por `validar` para só conferir os arquivos. Variáveis opcion
 | `Error acquiring the state lock` | outro deploy em andamento ou interrompido | espere ou remova o `.tflock` do state no S3 |
 | `AccessDenied` no `terraform apply` | falta uma permissão na role do deploy | ajuste `infra/github_oidc/main.tf` e reaplique à mão |
 | `AccessDeniedException` na publicação | a role de governança não é membro do projeto no DataZone | fim do passo 3 |
-| Pipeline `origem-...` não dispara | conexão pendente, repositório sem acesso, ou o push não mudou `tables/*.yaml` | passo 8 |
+| Pipeline `publicar` não dispara | conexão pendente, repositório sem acesso, ou o push não mudou `tables/*.yaml` | passo 8 |
 | `tabelas não encontradas no Glue` | as tabelas ainda não existem | faça o deploy do repositório de dados e rode **Release change** |
 | `nenhum asset processado` | o filtro do data source não inclui o database | ajuste o data source |
 | `tempo esgotado` | o run demorou mais que `sync.timeout_seconds` | aumente o valor no `config.yaml` (até 2100) |
-| Job parado em *Waiting* | esperando aprovação | **Review deployments** |
 | Botão *Run workflow* não aparece | o `deploy.yml` ainda não está na `main` | envie o código (passo 7) |

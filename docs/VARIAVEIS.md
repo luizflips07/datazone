@@ -142,35 +142,35 @@ Passado com `-backend-config` no `terraform init`:
 ## 5. GitHub: variável e secrets
 
 Criados com a GitHub CLI ou em **Settings → Secrets and variables → Actions** e **Settings → Environments**.
-O environment `infra-prod` precisa existir antes.
+Tudo fica no nível do **repositório**. O environment `infra-prod` guarda só a regra de aprovação, e precisa existir antes.
 
 | Ordem | Nome | Tipo | Onde fica | O que é | Valor aceito | De onde vem |
 |---|---|---|---|---|---|---|
 | 1 | `AWS_REGION` | variável | repositório | Região do deploy | ex.: `sa-east-1`, igual a `region` | `config.yaml` |
 | 2 | `TFSTATE_BUCKET` | secret | repositório | Bucket do state | nome, sem `s3://` | você criou |
-| 3 | `INFRA_DEPLOY_ROLE_ARN` | secret | `infra-prod` | Role do deploy | `arn:aws:iam::<conta>:role/gha-<project>-infra` | passo 4 |
-| 4 | `TFSTATE_KMS_KEY_ARN` | secret | `infra-prod` | Chave que criptografa o state | `arn:aws:kms:<região>:<conta>:key/<id>` | passo 4 |
-| 5 | `DATAZONE_SYNC_ROLE_ARN` | secret | `infra-prod` | Role de publicação na governança | `arn:aws:iam::<conta>:role/<project>-datazone-sync` | passo 3 |
-| 6 | `DATAZONE_DOMAIN_ID` | secret | `infra-prod` | Domínio do DataZone | ID que começa com `dzd` (não o nome) | passo 2 |
-| 7 | `CONNECTION_ARN` | secret (opcional) | `infra-prod` | Conexão com o GitHub já existente | ARN de conexão. Vazio = o deploy cria uma | console AWS |
+| 3 | `INFRA_DEPLOY_ROLE_ARN` | secret | repositório | Role do deploy | `arn:aws:iam::<conta>:role/gha-<project>-infra` | passo 4 |
+| 4 | `TFSTATE_KMS_KEY_ARN` | secret | repositório | Chave que criptografa o state | `arn:aws:kms:<região>:<conta>:key/<id>` | passo 4 |
+| 5 | `DATAZONE_SYNC_ROLE_ARN` | secret | repositório | Role de publicação na governança | `arn:aws:iam::<conta>:role/<project>-datazone-sync` | passo 3 |
+| 6 | `DATAZONE_DOMAIN_ID` | secret | repositório | Domínio do DataZone | ID que começa com `dzd` (não o nome) | passo 2 |
+| 7 | `CONNECTION_ARN` | secret (opcional) | repositório | Conexão com o GitHub já existente | ARN de conexão. Vazio = o deploy cria uma | console AWS |
 
 ```powershell
 gh variable set AWS_REGION --body "sa-east-1"
 ```
 
 ```powershell
-gh secret set DATAZONE_DOMAIN_ID --env infra-prod --body "<id do domínio>"
+gh secret set DATAZONE_DOMAIN_ID --body "<id do domínio>"
 ```
 
-Um secret cadastrado no environment errado chega **vazio** ao job.
+Se um secret de mesmo nome existir também no environment, o do environment vale: não crie duplicados.
 
 ---
 
 ## 6. `cadastrados/`
 
 Um arquivo `cadastrados/<origem>.yaml` por database. O nome do arquivo (sem `.yaml`) é o nome da origem: até 30
-caracteres, minúsculas, números e hífen. Arquivos `.example` são ignorados. Validado por `scripts/validar_cadastrados.py`
-e pelo Terraform.
+caracteres, minúsculas, números e hífen. Arquivos `.example` são ignorados. Validado por `scripts/validar_cadastrados.py`,
+pelas regras OPA de `policy/cadastrados.rego` e pelo Terraform.
 
 | Campo | Obrigatório | Padrão | O que faz | Valores aceitos | Não aceitos |
 |---|---|---|---|---|---|
@@ -231,6 +231,7 @@ Não usa secrets nem acessa a AWS.
 
 | Variável | O que faz | Valor |
 |---|---|---|
+| `CONFTEST` | Comando que roda o conftest em Docker | fixo, versão `v0.56.0` |
 | `matrix.stack` | Repete a validação do Terraform | `governance`, `github_oidc`, `pipeline` |
 
 ---
@@ -241,8 +242,8 @@ Roda no CodeBuild (`pipeline/origem.yml`). Os valores vêm do arquivo de `cadast
 
 | Variável de ambiente | Obrigatória | O que faz | Origem |
 |---|---|---|---|
-| `ETAPA` | Sim | `validar` ou `publicar` (argumento do script) | estágio do pipeline |
-| `ORIGEM_NOME`, `ORIGEM_DIR` | Sim | Nome da origem e pasta do repositório baixado | nome do arquivo; o CodeBuild |
+| `ARTIFACT_ORIGEM` | Sim | Nome do artefato do repositório de origem (`origem_<origem>`); o buildspec usa para achar `CODEBUILD_SRC_DIR_<artefato>` e define `ORIGEM_DIR` | Terraform |
+| `ORIGEM_NOME`, `ORIGEM_DIR` | Sim | Nome da origem e pasta do repositório baixado | nome do arquivo; o buildspec |
 | `GLUE_DATABASE` | Sim | Database lido | `glue_database` |
 | `GLUE_DATABASE_VISAO` | Não | Database das views | `glue_database_visao` |
 | `GLUE_REGIAO` | Não | Região do Glue | `glue_regiao` |
@@ -264,8 +265,9 @@ Do `config.yaml` ele lê `region`, `sync.timeout_seconds` e `sync.poll_seconds`.
 
 | Parâmetro | Padrão | O que faz | Valores |
 |---|---|---|---|
-| `-Instalar` | desligado | Cria o `.venv` e instala as ferramentas | presente ou ausente |
+| `-Instalar` | desligado | Cria o `.venv`, instala as ferramentas e baixa o conftest em `.tools` | presente ou ausente |
 | `-Python` | `.venv`, senão o do sistema | Qual Python usar | caminho do executável |
+| `-Conftest` | `.tools`, senão o do PATH | Qual conftest usar | caminho do executável |
 | `-PluginDir` | vazio | Providers do Terraform já baixados | caminho da pasta |
 
 ### `testes_aws.ps1` (só leitura na AWS)

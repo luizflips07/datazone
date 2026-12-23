@@ -1,7 +1,8 @@
 version: 0.2
 
-# Pipeline de um repositório de origem. ETAPA = validar | publicar (definida pelo estágio).
-# O código vem deste repositório; os arquivos tables/*.yaml, do repositório de origem.
+# Publica no DataZone os arquivos tables/*.yaml de UM repositório cadastrado (uma ação por arquivo de cadastrados/).
+# O código vem do repositório datazone (fonte primária); os arquivos de tabela, do repositório de origem, que fica
+# na pasta CODEBUILD_SRC_DIR_<artefato>. O nome do artefato vem de ARTIFACT_ORIGEM (definido pelo Terraform).
 env:
   shell: bash
 
@@ -13,4 +14,5 @@ phases:
       - pip install -q boto3 pyyaml
   build:
     commands:
-      - ORIGEM_DIR="$CODEBUILD_SRC_DIR_origem" python scripts/publicar_metadados.py "$ETAPA"
+      - ORIGEM_DIR="$(printenv "CODEBUILD_SRC_DIR_${ARTIFACT_ORIGEM}")" && test -n "$ORIGEM_DIR" && export ORIGEM_DIR
+      - python scripts/publicar_metadados.py publicar
