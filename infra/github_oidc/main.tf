@@ -217,8 +217,8 @@ data "aws_iam_policy_document" "infra" {
       "codeconnections:PassConnection",
     ]
     resources = [
-      "${local.arn}:codestar-connections:${local.region}:${local.account}:connection/*",
-      "${local.arn}:codeconnections:${local.region}:${local.account}:connection/*",
+      "${local.arn}:codestar-connections:${local.region}:${local.account}:*",
+      "${local.arn}:codeconnections:${local.region}:${local.account}:*",
     ]
   }
 
