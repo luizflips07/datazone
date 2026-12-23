@@ -40,7 +40,8 @@ locals {
   account   = data.aws_caller_identity.current.account_id
   partition = data.aws_partition.current.partition
   arn       = "arn:${local.partition}"
-  state_key = "${local.project}/pipeline.tfstate" # mesma key do deploy.yml
+  # mesmas keys do deploy.yml: o pipeline e a role de sincronização (governança)
+  state_keys = ["${local.project}/pipeline.tfstate", "${local.project}/governance.tfstate"]
   # prefixo do bucket de artefatos criado por infra/pipeline
   bucket_prefix = "${substr(local.project, 0, 20)}-artefatos-"
   subject       = var.github_subject_prefix != "" ? var.github_subject_prefix : "repo:${var.github_repository}"
@@ -158,12 +159,12 @@ data "aws_iam_policy_document" "infra" {
   statement {
     sid       = "StateObject"
     actions   = ["s3:GetObject", "s3:PutObject"]
-    resources = ["${local.arn}:s3:::${var.state_bucket}/${local.state_key}"]
+    resources = [for k in local.state_keys : "${local.arn}:s3:::${var.state_bucket}/${k}"]
   }
   statement {
     sid       = "StateLock"
     actions   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
-    resources = ["${local.arn}:s3:::${var.state_bucket}/${local.state_key}.tflock"]
+    resources = [for k in local.state_keys : "${local.arn}:s3:::${var.state_bucket}/${k}.tflock"]
   }
   statement {
     sid       = "StateKey"

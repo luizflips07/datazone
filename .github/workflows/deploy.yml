@@ -77,7 +77,7 @@ jobs:
           ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
           terraform init \
             -backend-config="bucket=${{ secrets.TFSTATE_BUCKET }}" \
-            -backend-config="key=datazone-sync/governance.tfstate" \
+            -backend-config="key=$PROJECT/governance.tfstate" \
             -backend-config="region=${{ vars.AWS_REGION }}" \
             -backend-config="use_lockfile=true" \
             -backend-config="encrypt=true" \

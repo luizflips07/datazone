@@ -150,7 +150,7 @@ Passado com `-backend-config` no `terraform init`:
 | Chave | `governance` | `github_oidc` |
 |---|---|---|
 | `bucket` | bucket de state da governança | bucket de state da produtora |
-| `key` | `datazone-sync/governance.tfstate` | `github-oidc/datazone.tfstate` |
+| `key` | `<project>/governance.tfstate` (o deploy; à mão, qualquer key) | `github-oidc/datazone.tfstate` |
 | `region` | região | região |
 | `encrypt`, `use_lockfile` | `true` | `true` |
 
