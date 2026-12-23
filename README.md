@@ -29,7 +29,7 @@ flowchart LR
     DZ -.->|lê as tabelas já existentes| G[("Glue Data Catalog")]
 ```
 
-1. Você cadastra um database: cria `cadastrados/<origem>.yaml` com o repositório, o database Glue e os IDs do DataZone.
+1. Você cadastra um database: cria `cadastrados/<origem>.yaml` com o repositório e o database Glue. Os IDs do DataZone são descobertos.
 2. O merge do PR na `main` roda o `deploy`: valida e aplica, sem outra aprovação. Ele cria a role de sincronização, o domínio, o projeto, o ambiente e os data sources do DataZone (gravando os IDs no SSM) e o pipeline único `<project>-publicar` e o projeto CodeBuild `<project>-origem-<origem>`.
 3. Quando alguém cria ou altera um arquivo em `tables/` de qualquer repositório cadastrado, o pipeline roda sozinho.
 4. O pipeline confere os arquivos, espera as tabelas existirem no Glue, roda o data source do DataZone e grava os
@@ -77,7 +77,7 @@ A execução manual fica em **Actions → deploy → Run workflow**.
 | `.github/workflows/deploy.yml` | cria os recursos (aplica `infra/pipeline`) |
 | `infra/pipeline/` | CodePipeline, CodeBuild, roles, bucket de artefatos e chave KMS |
 | `infra/github_oidc/` | OIDC do GitHub (reaproveita o existente), role do deploy e chave KMS do state. **Único passo manual**: os ARNs da saída vão para o `config.yaml` |
-| `infra/governance/` | role que grava no DataZone, na conta de governança (aplicado à mão) |
+| `infra/governance/` | role que grava no DataZone (aplicado pelo deploy) |
 | `policy/` | requisitos dos arquivos de `cadastrados/` em OPA/Rego e os testes deles |
 | `pipeline/origem.yml` | buildspec das ações de publicação |
 | `scripts/publicar_metadados.py` | valida os arquivos de tabela e grava os metadados nos assets |

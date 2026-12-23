@@ -123,21 +123,19 @@ Para criar e publicar tudo sem pipeline, veja [CRIACAO_MANUAL.md](CRIACAO_MANUAL
 
 ## Como instalar
 
-Você precisa de: bucket de state e domínio e projeto do DataZone ([como criar](CRIAR_DOMINIO_PROJETO.md)).
+Você precisa de: bucket de state e dos databases Glue a publicar. O domínio, o projeto e os data sources do DataZone o deploy cria.
 O passo a passo completo, com secrets e environment do GitHub, está em [COMO_EXECUTAR.md](COMO_EXECUTAR.md). Resumo:
 
-1. **Governança** (à mão, uma vez): `infra/governance` cria a role `<project>-datazone-sync`, que só aceita a role
-   `<project>-codebuild-publicar` da conta produtora.
-2. **Produtora** (à mão, uma vez): `infra/github_oidc` cria (ou reaproveita, se já existir) o OIDC do GitHub, a chave KMS
+1. **Único passo manual:** `infra/github_oidc` cria (ou reaproveita, se já existir) o OIDC do GitHub, a chave KMS
    do state e a role `gha-<project>-infra`, usada pelo `deploy`. Cole os ARNs da saída (`terraform output -raw config_yaml`)
    no `config.yaml`. **Daqui em diante o GitHub Actions cria o resto.**
-3. **DataZone:** crie o data source Glue de cada database, com **publicação automática**, e deixe a role
-   `<project>-datazone-sync` como membro do projeto dono dele.
-4. **GitHub:** cadastre os secrets, crie o environment `infra-prod` (sem aprovação; a aprovação é a do PR) e envie o código para a `main`.
-5. **Cadastrar:** crie os arquivos em `cadastrados/`. O `deploy` cria o pipeline e os projetos CodeBuild.
-6. **Conexão:** a conexão com o GitHub nasce **pendente**. No console da AWS: **Developer Tools → Settings →
+2. **GitHub:** cadastre o secret `TFSTATE_BUCKET` e a variável `AWS_REGION`, crie o environment `infra-prod` (sem aprovação; a aprovação é a do PR) e envie o código para a `main`.
+3. **Cadastrar:** crie os arquivos em `cadastrados/`. O `deploy` cria, nesta ordem: a role `<project>-datazone-sync` (`infra/governance`),
+   o catálogo do DataZone (`scripts/provisionar_catalogo.py`: domínio, projeto, ambiente e um data source por arquivo, com os IDs gravados no SSM)
+   e o pipeline com os projetos CodeBuild (`infra/pipeline`, que lê o SSM).
+4. **Conexão:** a conexão com o GitHub nasce **pendente**. No console da AWS: **Developer Tools → Settings →
    Connections**, abra a conexão, clique em **Update pending connection** e dê acesso a este repositório e a cada origem.
-7. **Primeira execução:** no CodePipeline, abra o pipeline e clique em **Release change**.
+5. **Primeira execução:** no CodePipeline, abra o pipeline e clique em **Release change**.
 
 Sem o GitHub Actions, aplique `infra/pipeline` à mão: veja [CRIACAO_MANUAL.md](CRIACAO_MANUAL.md).
 

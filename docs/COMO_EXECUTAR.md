@@ -54,7 +54,7 @@ Para usar outra região, mude `region` no `config.yaml`, a variável `AWS_REGION
 
 | Campo | O que colocar |
 |---|---|
-| `project` | prefixo dos nomes de roles, chave, pipelines e state. Se mudar, mude antes do passo 3 |
+| `project` | prefixo dos nomes de roles, chave, pipelines e state. Se mudar, mude antes do passo 4 |
 | `region` | região dos pipelines e do domínio do DataZone |
 | `datazone.project` | nome do projeto do DataZone que o deploy cria |
 | `tags` | dono e centro de custo da sua equipe |
@@ -67,7 +67,7 @@ aws s3 mb s3://<BUCKET_STATE> --region us-east-1
 
 ## 2. O que o deploy cria sozinho (você não faz nada)
 
-Depois do passo 3, **todo o resto é criado pelo GitHub Actions**, na ordem, sem aprovação extra:
+Depois do passo 4 e do push do passo 7, **todo o resto é criado pelo GitHub Actions**, na ordem, sem aprovação extra:
 
 | Etapa do `deploy` | Cria ou reaproveita | Grava |
 |---|---|---|
@@ -316,9 +316,12 @@ Troque `publicar` por `validar` para só conferir os arquivos. Variáveis opcion
 | `campo obrigatório ausente` ou `valor de exemplo` em `cadastrados/` | arquivo incompleto | corrija e rode `python scripts/validar_cadastrados.py` |
 | `Error acquiring the state lock` | outro deploy em andamento ou interrompido | espere ou remova o `.tflock` do state no S3 |
 | `AccessDenied` no `terraform apply` | falta uma permissão na role do deploy | ajuste `infra/github_oidc/main.tf` e reaplique à mão |
-| `AccessDeniedException` na publicação | a role de governança não é membro do projeto no DataZone | fim do passo 3 |
+| `AccessDeniedException` na publicação | a role de sincronização não é membro do projeto no DataZone | rode o `deploy` de novo: o provisionamento a adiciona |
 | Pipeline `publicar` não dispara | conexão pendente, repositório sem acesso, ou o push não mudou `tables/*.yaml` | passo 8 |
 | `tabelas não encontradas no Glue` | as tabelas ainda não existem | faça o deploy do repositório de dados e rode **Release change** |
-| `nenhum asset processado` | o filtro do data source não inclui o database | ajuste o data source |
+| `nenhum asset processado` | o filtro do data source não inclui o database | confira `glue_database` e `glue_database_visao` no arquivo e rode o `deploy` |
+| `CreateProjectMembership ... not permitted` no provisionamento | o projeto foi criado por outra pessoa e a role do deploy não é dona | adicione `gha-<project>-infra` como `PROJECT_OWNER` do projeto |
+| `mais de um data source inclui` | dois data sources Glue cobrem o mesmo database | informe `datazone_project` no arquivo |
+| `AccessDenied` ao ler o parâmetro `/<project>/datazone/...` | o provisionamento ainda não rodou | rode o `deploy` em modo completo (o `plan` não provisiona) |
 | `tempo esgotado` | o run demorou mais que `sync.timeout_seconds` | aumente o valor no `config.yaml` (até 2100) |
 | Botão *Run workflow* não aparece | o `deploy.yml` ainda não está na `main` | envie o código (passo 7) |

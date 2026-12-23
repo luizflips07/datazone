@@ -10,7 +10,7 @@ dados do `extract_dynamodb2` e a publicação dos metadados. Cada passo diz o qu
 | **Manual (este guia)** | aprender como as peças se ligam, testar, ou quando não há pipeline |
 | [GitHub Actions](COMO_EXECUTAR.md) e [CodePipeline](CODEPIPELINE.md) | uso contínuo, com validação e publicação automáticas |
 
-Cenário: **uma conta AWS**, DataZone em `sa-east-1` e dados do DynamoDB em `us-east-1`.
+Cenário: **uma conta AWS**, DataZone e dados do DynamoDB em `us-east-1` (ver a nota acima). Os valores `sa-east-1` abaixo são do cenário de duas regiões.
 
 > **Custo:** DataZone, DynamoDB, Lambda, KMS e S3 são cobrados. Ao terminar um teste, faça a [remoção](#remover-tudo).
 >
