@@ -67,6 +67,7 @@ data "aws_iam_policy_document" "sync" {
   statement {
     sid = "AssetMetadata"
     actions = [
+      "datazone:ListProjects", "datazone:ListDataSources", "datazone:GetDataSource",
       "datazone:Search", "datazone:GetAsset", "datazone:CreateAssetRevision",
       "datazone:CreateListingChangeSet", "datazone:GetListing",
     ]

@@ -45,12 +45,13 @@ do arquivo é o nome da origem (até 30 caracteres: minúsculas, números e híf
 ```yaml
 repositorio: dono/repo-de-dados      # repositório com a pasta tables/
 glue_database: raw                   # database Glue que já existe
-datazone_project_id: xxxxxxxxxxxxxx  # projeto dono do data source
-datazone_data_source_id: xxxxxxxxxxxxxx
 ```
 
+O projeto e o data source do DataZone **não são informados**: a publicação os descobre pelo `glue_database` (o data source Glue cujo
+filtro inclui esse database). Só se houver mais de um, informe `datazone_project: <nome do projeto>`.
+
 Os campos opcionais (`branch`, `glue_database_visao`, `glue_regiao`, `tabela_prefixo`, `owner`, `domain`,
-`classification`) estão explicados em [docs/CODEPIPELINE.md](docs/CODEPIPELINE.md#cadastrar-um-database).
+`classification`, `datazone_project`) estão explicados em [docs/CODEPIPELINE.md](docs/CODEPIPELINE.md#cadastrar-um-database).
 
 > Os IDs do DataZone não são segredo, mas ficam visíveis em repositório público. Não coloque conta, ARN nem bucket nesses arquivos.
 

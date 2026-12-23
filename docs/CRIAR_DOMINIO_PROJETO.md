@@ -14,9 +14,9 @@ Os dois terminam com os valores que o [passo a passo](COMO_EXECUTAR.md) pede:
 | Valor | Usado em |
 |---|---|
 | ID do domínio (`dzd-...` ou `dzd_...`) | secret `DATAZONE_DOMAIN_ID` |
-| ID do projeto | adicionar a role de publicação como membro; campo `datazone_project_id` de `cadastrados/` |
+| ID do projeto | adicionar a role de publicação como membro (é assim que a publicação o encontra) |
 | ID do ambiente | criar o data source |
-| ID do data source | campo `datazone_data_source_id` de `cadastrados/` |
+| ID do data source | descoberto sozinho pelo `glue_database`; não vai para `cadastrados/` |
 
 ## Antes de começar
 

@@ -5,8 +5,6 @@ import rego.v1
 good := {
 	"repositorio": "acme/dados",
 	"glue_database": "raw",
-	"datazone_project_id": "abc123",
-	"datazone_data_source_id": "def456",
 }
 
 check(body) := messages if {
@@ -27,9 +25,14 @@ test_missing_database if {
 	"campo obrigatório ausente: glue_database" in check(body)
 }
 
-test_empty_project if {
-	body := object.union(good, {"datazone_project_id": "  "})
-	"campo obrigatório ausente: datazone_project_id" in check(body)
+test_datazone_fields_are_optional if {
+	body := object.union(good, {"datazone_project": "produtor", "datazone_project_id": "abc123", "datazone_data_source_id": "def456"})
+	count(check(body)) == 0
+}
+
+test_empty_repository if {
+	body := object.union(good, {"repositorio": "  "})
+	"campo obrigatório ausente: repositorio" in check(body)
 }
 
 test_unknown_field if {

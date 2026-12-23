@@ -321,8 +321,8 @@ $env:ORIGEM_NOME = "<origem>"
 $env:ORIGEM_DIR = "<pasta do repositório de dados>"
 $env:GLUE_DATABASE = "<database>"
 $env:DATAZONE_DOMAIN_ID = "<dzd-...>"
-$env:DATAZONE_PROJECT_ID = "<id do projeto>"
-$env:DATAZONE_DATA_SOURCE_ID = "<id do data source>"
+# opcionais: sem eles o projeto e o data source são descobertos pelo GLUE_DATABASE
+# $env:DATAZONE_PROJECT = "<nome do projeto>"
 python scripts/publicar_metadados.py publicar
 ```
 

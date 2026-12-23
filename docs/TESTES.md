@@ -64,6 +64,16 @@ Saída: `0` tudo passou, `1` algum teste falhou, `2` nada falhou mas algum foi p
 | YAML inválido ou que não é um mapa | erro |
 | A pasta `cadastrados/` do projeto | válida |
 
+### Cenários do `datazone_sync.resolve` (`tests/test_datazone_sync.py`)
+
+| Cenário | Esperado |
+|---|---|
+| Database incluído no filtro de um data source Glue | devolve (projeto, data source) |
+| Projeto sem permissão | é ignorado |
+| Data source não Glue ou com falha de criação | ignorado; sem outro, erro "nenhum data source" |
+| Mais de um data source com o database | erro pedindo `datazone_project`; o nome ou o ID do projeto desempata |
+| Nome de projeto inexistente | erro |
+
 ### Cenários do `oidc_provider.py` (`tests/test_oidc_provider.py`)
 
 | Cenário | Esperado |

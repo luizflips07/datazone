@@ -48,8 +48,8 @@ O modelo está em [`cadastrados/exemplo.yaml.example`](../cadastrados/exemplo.ya
 | `glue_database_visao` | não | database das views tipadas (ex.: `trusted`); os metadados vão também para elas |
 | `glue_regiao` | não (região do `config.yaml`) | região do Glue |
 | `tabela_prefixo` | não | tabela Glue = `<prefixo><table_name>` do arquivo |
-| `datazone_project_id` | sim | projeto do DataZone dono do data source |
-| `datazone_data_source_id` | sim | data source Glue desse database |
+| `datazone_project` | não | nome do projeto do DataZone; só para desempatar quando mais de um data source inclui o database |
+| `datazone_project_id`, `datazone_data_source_id` | não | IDs fixos. Sem eles, o projeto e o data source são descobertos pelo `glue_database` na hora de publicar (`datazone_data_source_id` exige o projeto) |
 | `owner`, `domain`, `classification` | não | valores usados quando o arquivo da tabela não informa |
 
 Confira antes de enviar (o `validate` roda as duas verificações, a segunda em OPA/Rego):

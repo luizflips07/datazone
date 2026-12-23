@@ -54,11 +54,11 @@ Quem cria pelo console da AWS não precisa delas.
 | 5 | `$DOMINIO` | **ID do domínio** → secret `DATAZONE_DOMAIN_ID` | `aws datazone create-domain` |
 | 6 | `$ROLE_ACESSO` | Nome da role de acesso ao Glue | montado: `AmazonDataZoneGlueManageAccessRole-<região>-<domínio>` |
 | 7 | `$BLUEPRINT` | ID do blueprint `DefaultDataLake` | `aws datazone list-environment-blueprints` |
-| 8 | `$PROJETO` | **ID do projeto** → `datazone_project_id` | `aws datazone create-project` |
+| 8 | `$PROJETO` | **ID do projeto** (a role de publicação precisa ser membro) | `aws datazone create-project` |
 | 9 | `$PERFIL` | ID do perfil de ambiente | `aws datazone create-environment-profile` |
 | 10 | `$AMBIENTE` | ID do ambiente | `aws datazone create-environment` |
 | 11 | `$DATABASE` | Nome do database a publicar | você define; **igual** a `glue_database` |
-| 12 | `$DATA_SOURCE` | **ID do data source** → `datazone_data_source_id` | `aws datazone create-data-source` |
+| 12 | `$DATA_SOURCE` | **ID do data source** (descoberto pelo database) | `aws datazone create-data-source` |
 
 ---
 
@@ -182,8 +182,9 @@ pelas regras OPA de `policy/cadastrados.rego` e pelo Terraform.
 | `glue_database_visao` | Não | vazio | Database das views tipadas | nome de database existente | |
 | `glue_regiao` | Não | `region` do `config.yaml` | Região do Glue | código de região | |
 | `tabela_prefixo` | Não | vazio | Tabela Glue = `<prefixo><table_name>` | texto | |
-| `datazone_project_id` | Sim | | Projeto dono do data source | ID | nome do projeto, valor de exemplo (`xxxx`) |
-| `datazone_data_source_id` | Sim | | Data source Glue do database | ID | nome, valor de exemplo (`xxxx`) |
+| `datazone_project` | Não | descoberto | Nome do projeto; desempata quando mais de um data source inclui o database | nome exato do projeto | ID, valor de exemplo (`xxxx`) |
+| `datazone_project_id` | Não | descoberto | Projeto dono do data source (fixa o projeto) | ID | nome, valor de exemplo (`xxxx`) |
+| `datazone_data_source_id` | Não | descoberto | Data source Glue (fixa o data source; exige o projeto) | ID | nome, valor de exemplo (`xxxx`) |
 | `owner`, `domain` | Não | vazio | Usados quando o arquivo da tabela não informa | texto | |
 | `classification` | Não | vazio | Idem | `public`, `internal`, `confidential`, `restricted` | qualquer outro |
 
@@ -253,8 +254,11 @@ Roda no CodeBuild (`pipeline/origem.yml`). Os valores vêm do arquivo de `cadast
 | `TABELA_PREFIXO` | Não | Prefixo da tabela Glue | `tabela_prefixo` |
 | `PADRAO_OWNER`, `PADRAO_DOMAIN`, `PADRAO_CLASSIFICATION` | Não | Valores padrão dos metadados | `owner`, `domain`, `classification` |
 | `DATAZONE_DOMAIN_ID` | Sim | Domínio | `datazone_domain_id` |
-| `DATAZONE_PROJECT_ID` | Sim | Projeto | `datazone_project_id` |
-| `DATAZONE_DATA_SOURCE_ID` | Sim | Data source | `datazone_data_source_id` |
+| `DATAZONE_PROJECT` | Não | Nome do projeto | `datazone_project` |
+| `DATAZONE_PROJECT_ID` | Não | Projeto fixo | `datazone_project_id` |
+| `DATAZONE_DATA_SOURCE_ID` | Não | Data source fixo | `datazone_data_source_id` |
+
+Sem `DATAZONE_PROJECT_ID`/`DATAZONE_DATA_SOURCE_ID`, `datazone_sync.resolve` procura o data source Glue cujo filtro inclui `GLUE_DATABASE` (a role de publicação precisa de `ListProjects`, `ListDataSources` e `GetDataSource`, dados pelo `infra/governance`).
 | `DATAZONE_SYNC_ROLE_ARN` | Não | Role assumida na governança; vazio = a sua credencial (execução manual) | `datazone_sync_role_arn` |
 | `ESPERA_GLUE_SEGUNDOS` | Não | Espera pelas tabelas no Glue (padrão `1800`) | opcional |
 

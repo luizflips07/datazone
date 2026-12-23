@@ -7,9 +7,6 @@ glue_database_visao: trusted
 glue_regiao: us-east-1
 tabela_prefixo: dynamodb_
 
-datazone_project_id: 42wv3svy4oev1j
-datazone_data_source_id: 4p41q1z49a41wn
-
 owner: squad-dados
 domain: comercial
 classification: confidential

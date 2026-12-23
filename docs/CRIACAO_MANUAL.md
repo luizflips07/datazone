@@ -287,8 +287,7 @@ $env:PADRAO_OWNER = "squad-dados"
 $env:PADRAO_DOMAIN = "comercial"
 $env:PADRAO_CLASSIFICATION = "confidential"
 $env:DATAZONE_DOMAIN_ID = $DOMINIO
-$env:DATAZONE_PROJECT_ID = $PROJETO
-$env:DATAZONE_DATA_SOURCE_ID = $DS_DYNAMO
+# projeto e data source são descobertos pelo GLUE_DATABASE (opcional: $env:DATAZONE_PROJECT = "produtor")
 Remove-Item Env:DATAZONE_SYNC_ROLE_ARN -ErrorAction SilentlyContinue
 python scripts/publicar_metadados.py validar
 python scripts/publicar_metadados.py publicar

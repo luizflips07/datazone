@@ -3,9 +3,12 @@ package main
 
 import rego.v1
 
-required := ["repositorio", "glue_database", "datazone_project_id", "datazone_data_source_id"]
+required := ["repositorio", "glue_database"]
 
-allowed := array.concat(required, ["branch", "glue_database_visao", "glue_regiao", "tabela_prefixo", "owner", "domain", "classification"])
+# O projeto e o data source são descobertos pelo database; estes campos só servem para desempatar ou fixar
+opcionais_datazone := ["datazone_project", "datazone_project_id", "datazone_data_source_id"]
+
+allowed := array.concat(array.concat(required, opcionais_datazone), ["branch", "glue_database_visao", "glue_regiao", "tabela_prefixo", "owner", "domain", "classification"])
 
 classifications := {"public", "internal", "confidential", "restricted"}
 
@@ -29,7 +32,7 @@ deny contains msg if {
 }
 
 deny contains msg if {
-	some field in required
+	some field in array.concat(required, opcionais_datazone)
 	value := object.get(input, field, "")
 	filled(value)
 	regex.match(`^(x+|dono/.*|<.*)$`, sprintf("%v", [value]))

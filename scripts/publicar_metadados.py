@@ -10,7 +10,9 @@ Variáveis de ambiente (definidas pelo Terraform em infra/pipeline):
   GLUE_DATABASE, GLUE_REGIAO         onde a origem cria as tabelas
   TABELA_PREFIXO                     tabela Glue = glue_table do arquivo, ou <prefixo><table_name>
   PADRAO_OWNER, PADRAO_DOMAIN, PADRAO_CLASSIFICATION   usados quando o arquivo não informa
-  DATAZONE_DOMAIN_ID, DATAZONE_PROJECT_ID, DATAZONE_DATA_SOURCE_ID
+  DATAZONE_DOMAIN_ID
+  DATAZONE_PROJECT, DATAZONE_PROJECT_ID, DATAZONE_DATA_SOURCE_ID   opcionais: sem eles, o projeto e o data source
+                                     são descobertos pelo GLUE_DATABASE
   DATAZONE_SYNC_ROLE_ARN             vazio = usa a sua credencial (execução manual, sem pipeline)
 """
 from __future__ import annotations
@@ -345,8 +347,7 @@ def publish(tables: list[Table], origin: str) -> None:
 
     cfg = dz.yamldecode_config()
     database = _env("GLUE_DATABASE")
-    domain, project = _env("DATAZONE_DOMAIN_ID"), _env("DATAZONE_PROJECT_ID")
-    data_source, role = _env("DATAZONE_DATA_SOURCE_ID"), os.environ.get("DATAZONE_SYNC_ROLE_ARN", "").strip()
+    domain, role = _env("DATAZONE_DOMAIN_ID"), os.environ.get("DATAZONE_SYNC_ROLE_ARN", "").strip()
     glue = boto3.client("glue", region_name=os.environ.get("GLUE_REGIAO") or cfg["region"])
     view_database = os.environ.get("GLUE_DATABASE_VISAO", "").strip()
     timeout = float(os.environ.get("ESPERA_GLUE_SEGUNDOS") or 1800)
@@ -355,6 +356,10 @@ def publish(tables: list[Table], origin: str) -> None:
         wait_glue_tables(glue, view_database, [replace(t, glue_table=t.view) for t in tables], timeout)
 
     client = datazone_client(cfg["region"], role)
+    project, data_source = dz.resolve(client, domain, database, os.environ.get("DATAZONE_PROJECT_ID", "").strip(),
+                                      os.environ.get("DATAZONE_PROJECT", "").strip(),
+                                      os.environ.get("DATAZONE_DATA_SOURCE_ID", "").strip())
+    print(f"projeto {project}, data source {data_source}")
     summary = dz.sync(client, domain, data_source, cfg["sync"]["timeout_seconds"], cfg["sync"]["poll_seconds"])
     print(f"data source executado ({summary})")
     for name, table in (item for t in tables for item in targets(database, view_database, t)):

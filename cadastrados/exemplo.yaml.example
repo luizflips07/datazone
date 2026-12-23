@@ -11,8 +11,10 @@ glue_database_visao: trusted           # opcional: database das views tipadas (c
 glue_regiao: us-east-1                 # opcional (padrão: region do config.yaml)
 tabela_prefixo: dynamodb_              # opcional: tabela Glue = <prefixo><table_name> do arquivo
 
-datazone_project_id: xxxxxxxxxxxxxx    # obrigatório: projeto dono do data source
-datazone_data_source_id: xxxxxxxxxxxxxx  # obrigatório: data source Glue desse database
+# O projeto e o data source são descobertos sozinhos: vale o data source Glue que inclui o glue_database.
+# Só informe se houver mais de um (erro "mais de um data source"):
+# datazone_project: produtor            # nome do projeto que desempata
+# datazone_project_id / datazone_data_source_id: IDs fixos (opcional)
 
 # Valores usados quando o arquivo da tabela não informa
 owner: squad-dados

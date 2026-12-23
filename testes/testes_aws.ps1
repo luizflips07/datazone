@@ -68,7 +68,19 @@ foreach ($arquivo in $arquivos) {
     Add-Resultado "[$origem] fonte e publicacao no pipeline, sem falha" $ok "acoes: $($status -join ', ')"
 
     $dsId = Get-Campo $texto "datazone_data_source_id"
-    $ds = Get-Json { aws datazone get-data-source --region $Region --domain-identifier $DomainId --identifier $dsId --output json }
+    if (-not $dsId) {
+        # sem ID no arquivo: procura o data source Glue que inclui o database (como a publicacao faz)
+        $db = Get-Campo $texto "glue_database"
+        $ds = $null
+        foreach ($p in (Get-Json { aws datazone list-projects --region $Region --domain-identifier $DomainId --output json }).items) {
+            foreach ($s in (Get-Json { aws datazone list-data-sources --region $Region --domain-identifier $DomainId --project-identifier $($p.id) --output json }).items) {
+                $d = Get-Json { aws datazone get-data-source --region $Region --domain-identifier $DomainId --identifier $($s.dataSourceId) --output json }
+                if ($d.configuration.glueRunConfiguration.relationalFilterConfigurations.databaseName -contains $db) { $ds = $d }
+            }
+        }
+    } else {
+        $ds = Get-Json { aws datazone get-data-source --region $Region --domain-identifier $DomainId --identifier $dsId --output json }
+    }
     Add-Resultado "[$origem] data source DataZone pronto" ($ds -and $ds.status -in "READY", "RUNNING") "status=$($ds.status)"
 }
 

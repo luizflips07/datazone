@@ -35,8 +35,9 @@ locals {
       glue_database_visao     = tostring(try(o.glue_database_visao, ""))
       glue_regiao             = tostring(try(o.glue_regiao, local.region))
       tabela_prefixo          = tostring(try(o.tabela_prefixo, ""))
-      datazone_project_id     = tostring(o.datazone_project_id)
-      datazone_data_source_id = tostring(o.datazone_data_source_id)
+      datazone_project        = tostring(try(o.datazone_project, ""))
+      datazone_project_id     = tostring(try(o.datazone_project_id, ""))
+      datazone_data_source_id = tostring(try(o.datazone_data_source_id, ""))
       owner                   = tostring(try(o.owner, ""))
       domain                  = tostring(try(o.domain, ""))
       classification          = tostring(try(o.classification, ""))
@@ -57,6 +58,7 @@ locals {
         PADRAO_DOMAIN           = o.domain
         PADRAO_CLASSIFICATION   = o.classification
         DATAZONE_DOMAIN_ID      = var.datazone_domain_id
+        DATAZONE_PROJECT        = o.datazone_project
         DATAZONE_PROJECT_ID     = o.datazone_project_id
         DATAZONE_DATA_SOURCE_ID = o.datazone_data_source_id
         DATAZONE_SYNC_ROLE_ARN  = var.datazone_sync_role_arn

@@ -13,8 +13,8 @@ from pathlib import Path
 
 import yaml
 
-REQUIRED = ("repositorio", "glue_database", "datazone_project_id", "datazone_data_source_id")
-OPTIONAL = ("branch", "glue_database_visao", "glue_regiao", "tabela_prefixo", "owner", "domain", "classification")
+REQUIRED = ("repositorio", "glue_database")
+OPTIONAL = ("datazone_project", "datazone_project_id", "datazone_data_source_id", "branch", "glue_database_visao", "glue_regiao", "tabela_prefixo", "owner", "domain", "classification")
 CLASSIFICATIONS = {"public", "internal", "confidential", "restricted"}
 NAME = re.compile(r"^[a-z0-9-]{1,30}$")
 REPO = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
@@ -44,6 +44,12 @@ def check_file(path: Path) -> list[str]:
             errors.append(f"{where}: campo obrigatório ausente: {key}")
         elif PLACEHOLDER.search(str(value)):
             errors.append(f"{where}: {key} ainda tem valor de exemplo: {value}")
+
+    for key in ("datazone_project", "datazone_project_id", "datazone_data_source_id"):
+        if data.get(key) is not None and PLACEHOLDER.search(str(data[key])):
+            errors.append(f"{where}: {key} ainda tem valor de exemplo: {data[key]}")
+    if data.get("datazone_data_source_id") and not (data.get("datazone_project_id") or data.get("datazone_project")):
+        errors.append(f"{where}: datazone_data_source_id exige datazone_project ou datazone_project_id")
 
     repo = data.get("repositorio")
     if repo and not REPO.match(str(repo)):
