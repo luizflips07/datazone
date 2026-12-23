@@ -222,6 +222,13 @@ data "aws_iam_policy_document" "infra" {
     ]
   }
 
+  # O deploy descobre o ID do domínio do DataZone pelo nome (somente leitura)
+  statement {
+    sid       = "FindDomain"
+    actions   = ["datazone:ListDomains"]
+    resources = ["*"]
+  }
+
   statement {
     sid       = "ArtifactBuckets"
     actions   = ["s3:*"]

@@ -51,7 +51,7 @@ Quem cria pelo console da AWS não precisa delas.
 | 2 | `$BUCKET_DADOS` | Bucket dos dados do DataZone | você define |
 | 3 | `$CONTA` | ID da conta AWS | `aws sts get-caller-identity` |
 | 4 | `$PASTA` | Pasta temporária dos arquivos JSON | `$env:TEMP\datazone-setup` |
-| 5 | `$DOMINIO` | **ID do domínio** → secret `DATAZONE_DOMAIN_ID` | `aws datazone create-domain` |
+| 5 | `$DOMINIO` | **ID do domínio** (o deploy o encontra pelo nome) | `aws datazone create-domain` |
 | 6 | `$ROLE_ACESSO` | Nome da role de acesso ao Glue | montado: `AmazonDataZoneGlueManageAccessRole-<região>-<domínio>` |
 | 7 | `$BLUEPRINT` | ID do blueprint `DefaultDataLake` | `aws datazone list-environment-blueprints` |
 | 8 | `$PROJETO` | **ID do projeto** (a role de publicação precisa ser membro) | `aws datazone create-project` |
@@ -88,7 +88,7 @@ terraform apply -var="producer_account_id=<12 dígitos>"
 
 | Output | O que é | Para onde vai |
 |---|---|---|
-| `sync_role_arn` | Role `<project>-datazone-sync` | secret `DATAZONE_SYNC_ROLE_ARN` |
+| `sync_role_arn` | Role `<project>-datazone-sync` | informativo (o deploy a encontra pelo nome) |
 
 ---
 
@@ -152,16 +152,11 @@ Tudo fica no nível do **repositório**. O environment `infra-prod` guarda só a
 |---|---|---|---|---|---|---|
 | 1 | `AWS_REGION` | variável | repositório | Região do deploy | ex.: `us-east-1`, igual a `region` | `config.yaml` |
 | 2 | `TFSTATE_BUCKET` | secret | repositório | Bucket do state | nome, sem `s3://` | você criou |
-| 3 | `DATAZONE_SYNC_ROLE_ARN` | secret | repositório | Role de publicação na governança | `arn:aws:iam::<conta>:role/<project>-datazone-sync` | passo 3 |
-| 4 | `DATAZONE_DOMAIN_ID` | secret | repositório | Domínio do DataZone | ID que começa com `dzd` (não o nome) | passo 2 |
+| 3 | `GOVERNANCE_ACCOUNT_ID` | variável (opcional) | repositório | Conta da governança, se for outra | 12 dígitos; vazio = a mesma conta | você |
 | 5 | `CONNECTION_ARN` | secret (opcional) | repositório | Conexão com o GitHub já existente | ARN de conexão. Vazio = o deploy cria uma | console AWS |
 
 ```powershell
 gh variable set AWS_REGION --body "us-east-1"
-```
-
-```powershell
-gh secret set DATAZONE_DOMAIN_ID --body "<id do domínio>"
 ```
 
 Se um secret de mesmo nome existir também no environment, o do environment vale: não crie duplicados.
@@ -223,8 +218,8 @@ Saídas: `connection_arn`, `pipelines`, `codebuild_publicar_role_arn`.
 | `inputs.modo` | `apply` | Escolhe a execução manual | `completo` (padrão), `plan`. Outros são recusados. Vazio no push, que aplica | tela **Run workflow** ou `-f modo=` |
 | `TF_VAR_repositorio_datazone` | `apply` | Variável `repositorio_datazone` | `dono/repositorio` | `github.repository` |
 | `TF_VAR_connection_arn` | `apply` | Variável `connection_arn` | ARN ou vazio | `secrets.CONNECTION_ARN` |
-| `TF_VAR_datazone_domain_id` | `apply` | Variável `datazone_domain_id` | ID | `secrets.DATAZONE_DOMAIN_ID` |
-| `TF_VAR_datazone_sync_role_arn` | `apply` | Variável `datazone_sync_role_arn` | ARN | `secrets.DATAZONE_SYNC_ROLE_ARN` |
+| `TF_VAR_datazone_domain_id` | `apply` | Variável `datazone_domain_id` | ID | descoberto: `aws datazone list-domains`, domínio com o nome do `project` |
+| `TF_VAR_datazone_sync_role_arn` | `apply` | Variável `datazone_sync_role_arn` | ARN | montado: `<project>-datazone-sync` na conta da governança (`GOVERNANCE_ACCOUNT_ID` ou a mesma) |
 | `role`, `kms` (passo `cfg`) | `apply` | Role assumida e chave usada no `terraform init` | ARN | `github_oidc` do `config.yaml` |
 | `KMS_KEY_ARN` | `apply` | Chave usada no `terraform init` | ARN | passo `cfg` |
 | `PROJECT` | `apply` | Monta o caminho do state | texto | lido de `project` no `config.yaml` |

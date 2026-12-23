@@ -169,12 +169,10 @@ gh variable set AWS_REGION --body "us-east-1"
 gh secret set TFSTATE_BUCKET --body "<BUCKET_STATE>"
 ```
 
-```powershell
-gh secret set DATAZONE_SYNC_ROLE_ARN --body "<sync_role_arn do passo 3>"
-```
+O ID do domínio e a role de sincronização **não** são secrets: o deploy os descobre sozinho (domínio com o mesmo nome do `project`, role `<project>-datazone-sync`). Se a governança estiver em **outra conta**, cadastre a variável `GOVERNANCE_ACCOUNT_ID` com o número dela:
 
 ```powershell
-gh secret set DATAZONE_DOMAIN_ID --body "<dzd-...>"
+gh variable set GOVERNANCE_ACCOUNT_ID --body "<CONTA_GOVERNANCA>"
 ```
 
 Opcional, se já existe uma conexão CodeConnections com o GitHub (sem ela, o deploy cria uma):
