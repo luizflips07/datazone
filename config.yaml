@@ -12,8 +12,8 @@ sync:
 # Saídas do infra/github_oidc, aplicado à mão uma vez: terraform output -raw config_yaml
 # O deploy (GitHub Actions) lê estes dois valores para assumir a role e abrir o state.
 github_oidc:
-  infra_role_arn: ""
-  kms_key_arn: ""
+  infra_role_arn: "arn:aws:iam::022056094267:role/gha-catalogo-dados-infra"
+  kms_key_arn: "arn:aws:kms:sa-east-1:022056094267:key/82a1882d-82ea-4fec-9a12-5a2ef948cb2b"
 
 tags:
   owner: squad-dados
