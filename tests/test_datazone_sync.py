@@ -97,10 +97,3 @@ def test_config_has_sync_settings():
 def test_run_sem_assets_vale_quando_o_repositorio_nao_declara_tabelas():
     run = {"status": "SUCCESS", "runStatisticsForAssets": {}}
     assert "added=0" in dz.check(run, require_assets=False)
-
-
-def test_has_tables(tmp_path):
-    (tmp_path / "main.tf").write_text("# usando o módulo ../modules/glue_table\n", encoding="utf-8")
-    assert not dz.has_tables(tmp_path)
-    (tmp_path / "tabela_x.tf").write_text('module "x" {\n  source = "../modules/glue_table"\n}\n', encoding="utf-8")
-    assert dz.has_tables(tmp_path)

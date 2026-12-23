@@ -2,10 +2,10 @@
 
 Todos os testes do projeto estão em dois scripts PowerShell.
 
-| Script | O que testa | Acessa a AWS? | Resultado em 10/12/2026 |
-|---|---|---|---|
-| `testes/testes_locais.ps1` | código, Terraform e políticas | não | 13 de 13 passaram |
-| `testes/testes_aws.ps1` | fluxo completo, do GitHub ao catálogo DataZone | sim | 9 de 9 passaram |
+| Script | O que testa | Acessa a AWS? |
+|---|---|---|
+| `testes/testes_locais.ps1` | código, `cadastrados/`, Terraform e segurança | não |
+| `testes/testes_aws.ps1` | pipelines, projetos CodeBuild e DataZone de cada database cadastrado | sim, **só leitura** |
 
 ## 1. Testes locais
 
@@ -23,37 +23,44 @@ Nas próximas:
 .\testes\testes_locais.ps1
 ```
 
-`-Instalar` cria o ambiente Python em `.venv`, instala as dependências e o Checkov, e baixa o conftest 0.56.0
-do GitHub para `.tools` (com conferência de checksum). Nada é instalado no sistema.
+`-Instalar` cria o ambiente Python em `.venv` e instala as dependências e o Checkov. Nada é instalado no sistema.
 
 Requisitos: Python 3.12 ou mais novo e Terraform 1.11 ou mais novo. O `terraform init` baixa o provider da AWS.
 
 | Parâmetro | Para quê |
 |---|---|
 | `-Python <caminho>` | usar outro Python |
-| `-Conftest <caminho>` | usar um conftest já instalado (sem ele e sem `.tools`, o script tenta o Docker) |
 | `-PluginDir <pasta>` | usar providers do Terraform já baixados |
 
 ### O que é testado
 
 | # | Teste | Verifica |
 |---|---|---|
-| 1 | pytest | os scripts de sync e de publicação de metadados (com a AWS simulada) |
-| 2 | ruff | erros no código Python |
-| 3 | terraform fmt | formatação |
-| 4–7 | terraform validate | sintaxe das stacks `producer`, `governance`, `github_oidc` e `pipeline` |
-| 7 | Checkov | segurança do Terraform: 88 verificações passam e 3 são ignoradas de propósito (política da chave KMS) |
-| 8 | OPA: testes das políticas | 6 testes em `policy/tabelas_test.rego` |
-| 9 | OPA: tabelas do projeto | as tabelas atuais cumprem as regras |
-| 10 | OPA bloqueia: sem owner | tabela sem dono é recusada |
-| 11 | OPA bloqueia: coluna sem comment | coluna sem descrição é recusada |
-| 12 | OPA bloqueia: classification inválida | valor fora da lista é recusado |
-| 13 | OPA bloqueia: recurso fora do módulo | `aws_glue_catalog_table` criado direto é recusado |
+| 1 | pytest | os scripts de publicação, de data source run e de `cadastrados/` (com a AWS simulada) |
+| 2 | databases cadastrados | os arquivos de `cadastrados/` têm os campos obrigatórios e valores válidos |
+| 3 | ruff | erros no código Python |
+| 4 | terraform fmt | formatação |
+| 5–7 | terraform validate | sintaxe das stacks `governance`, `github_oidc` e `pipeline` |
+| 8 | Checkov | segurança do Terraform |
 
-Os testes 10 a 13 geram tabelas inválidas numa pasta temporária. Eles **passam quando o conftest bloqueia** a tabela,
-então é normal ver linhas `FAIL` na saída deles.
+Saída: `0` tudo passou, `1` algum teste falhou, `2` nada falhou mas algum foi pulado.
 
-### Cenários do script de sync (`tests/test_datazone_sync.py`)
+### Cenários do `validar_cadastrados.py` (`tests/test_validar_cadastrados.py`)
+
+| Cenário | Esperado |
+|---|---|
+| Só os campos obrigatórios | válido |
+| Todos os campos | válido |
+| Falta repositório, database, projeto ou data source | erro |
+| `repositorio` fora do formato `dono/repositorio`, região ou `classification` inválidas | erro |
+| Campo desconhecido ou valor de exemplo (`xxxx`) | erro |
+| Nome de arquivo fora de `[a-z0-9-]` ou com mais de 30 caracteres | erro |
+| Dois arquivos com o mesmo repositório, branch e database | erro |
+| Arquivo `.example` | ignorado |
+| YAML inválido ou que não é um mapa | erro |
+| A pasta `cadastrados/` do projeto | válida |
+
+### Cenários do script de data source run (`tests/test_datazone_sync.py`)
 
 | Cenário | Esperado |
 |---|---|
@@ -68,85 +75,48 @@ então é normal ver linhas `FAIL` na saída deles.
 | Tempo esgotado | erro |
 | `config.yaml` tem região e tempos válidos | sucesso |
 
+Os testes de `tests/test_publicar_metadados.py` cobrem a leitura dos arquivos de tabela, os metadados, as colunas e a
+publicação nos assets.
+
 ## 2. Testes na AWS
 
-Precisam do ambiente configurado conforme o [passo a passo](COMO_EXECUTAR.md), e da AWS CLI e GitHub CLI autenticadas.
-
-> O script dispara o pipeline de verdade. O modo `completo` executa `terraform apply` no ambiente informado.
-
-Antes, [crie a tabela de exemplo](COMO_EXECUTAR.md#criar-a-tabela-de-exemplo-manual-para-testes): os testes conferem a tabela `vendas`, que o pipeline não cria.
-
-### Executar
+Precisam do ambiente criado conforme o [passo a passo](COMO_EXECUTAR.md) e da AWS CLI autenticada. O script **só lê**:
+não dispara pipeline nem altera recurso.
 
 ```powershell
-.\testes\testes_aws.ps1 -Repo <dono/repositorio> -DomainId <dzd-...> -DataSourceId <id>
+.\testes\testes_aws.ps1 -DomainId <dzd-...>
 ```
 
-Só as consultas, sem disparar o pipeline:
+Para conferir também uma tabela publicada:
 
 ```powershell
-.\testes\testes_aws.ps1 -DomainId <dzd-...> -DataSourceId <id> -SemPipeline
+.\testes\testes_aws.ps1 -DomainId <dzd-...> -Tabela <nome da tabela>
 ```
 
-Um modo só:
+Outros parâmetros: `-Region` (padrão `sa-east-1`). Para cada arquivo de `cadastrados/`:
 
-```powershell
-.\testes\testes_aws.ps1 -Repo <dono/repositorio> -DomainId <dzd-...> -DataSourceId <id> -Modos sync
-```
-
-Outros parâmetros: `-Region`, `-Database`, `-Tabela` e `-TimeoutMinutos`. Se o environment pedir aprovação,
-aprove no GitHub enquanto o script espera. A execução com os três modos leva alguns minutos.
-
-### O que é testado
-
-| # | Teste | Passa quando |
-|---|---|---|
-| 1 | Credencial AWS | `sts get-caller-identity` responde |
-| 2 | Pipeline modo `plan` | `apply` com sucesso e sync pulado |
-| 3 | Pipeline modo `sync` | `apply` pulado e sync com sucesso |
-| 4 | Pipeline modo `completo` | `apply` e sync com sucesso |
-| 5 | Tabela no Glue | a tabela `vendas` existe no database do `config.yaml` |
-| 6 | Metadados no Glue | descrição, dono, domínio e classificação preenchidos |
-| 7 | Data source | status `READY` |
-| 8 | Publicação automática | ligada no data source |
-| 9 | Catálogo DataZone | a tabela `vendas` aparece publicada |
-
-## 3. Histórico do primeiro teste real (10/12/2026)
-
-Ambiente montado do zero em `sa-east-1`, com **uma única conta AWS** fazendo o papel de produtora e de governança.
-
-| Etapa | Resultado |
+| Teste | Passa quando |
 |---|---|
-| Role de sync, OIDC, roles do pipeline e chave KMS (Terraform) | criados |
-| Domínio, projeto, ambiente de data lake e data source (AWS CLI) | criados |
-| Primeiro push | validar e apply passaram; **sync falhou** (data source não estava pronto) |
-| Data source recriado, modo `sync` | tabela publicada (`added=1`) |
-| Modo `completo` | nada a alterar; sync com `unchanged=1` (idempotente) |
-| Modo `plan` | passou, sem executar o sync |
+| Credencial AWS | `sts get-caller-identity` responde |
+| `cadastrados/` | há ao menos um arquivo |
+| Pipeline `<project>-origem-<origem>` | existe |
+| Projeto CodeBuild | existe |
+| Última execução | nenhum estágio terminou em `Failed` ou `Stopped` |
+| Data source do DataZone | status `READY` ou `RUNNING` |
+| Tabela no catálogo (com `-Tabela`) | aparece publicada |
 
-### Problemas encontrados e corrigidos
+Resultado de 23/12/2026 no ambiente de teste, com o pipeline `origem-dynamodb`: 7 de 7 passaram.
 
-| Problema | Correção |
+## 3. Verificações feitas na mudança para `cadastrados/`
+
+| Verificação | Resultado |
 |---|---|
-| Sintaxe inválida em `tabelas_test.rego` impedia o conftest de carregar as políticas | regra de teste reescrita |
-| O DataZone não cria o data source antes de o database existir (`FAILED_CREATION`) | ordem ajustada no passo a passo; o código não mudou |
-
-## CodeBuild na AWS (11/12/2026)
-
-Estágios executados direto no CodeBuild, antes de autorizar a conexão com o GitHub:
-
-| Estágio | Resultado |
-|---|---|
-| Validar | testes, políticas e Checkov passaram |
-| Apply | nenhuma alteração |
-| SyncDataZone | tabela publicada (`unchanged=1`) |
-| Origem: PublicarDataZone | metadados gravados no asset `vendas`, revisão nova publicada |
-| Origem: execução repetida | `sem mudança`, nenhuma revisão criada |
+| pytest, ruff, `validar_cadastrados.py`, `terraform fmt`/`validate`, Checkov | passaram |
+| `terraform plan` de `infra/pipeline` contra o state real | 0 a criar, 1 a alterar (política da role do CodePipeline) e 9 a destruir (pipeline `estrutura`, 3 projetos CodeBuild e 2 roles com as políticas). O pipeline `origem-dynamodb` não muda |
 
 ## 4. O que não é testado
 
-- Os pipelines disparados por push no CodePipeline (os estágios foram testados direto no CodeBuild).
+- O `deploy` rodando no GitHub Actions com a role `gha-<project>-infra` (as permissões dela só se confirmam na primeira execução).
+- O disparo automático do pipeline por push em `tables/*.yaml` de um repositório novo.
 - Acesso entre duas contas AWS diferentes.
-- Aprovação manual antes do `apply`.
-- Os bloqueios por `lifecycle precondition` do Terraform (as mesmas regras são testadas pelo OPA).
 - Falha real de um data source run no DataZone (testada só com a AWS simulada).

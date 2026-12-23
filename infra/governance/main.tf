@@ -1,4 +1,4 @@
-# Conta de Governança (DataZone): role que o pipeline da produtora assume para sincronizar e gravar metadados.
+# Conta de Governança (DataZone): role que os pipelines de publicação da produtora assumem para gravar metadados.
 # Aplicada À MÃO, uma vez, com credencial da conta de governança.
 terraform {
   required_version = ">= 1.11"
@@ -11,11 +11,8 @@ terraform {
 locals {
   cfg       = yamldecode(file("${path.module}/../../config.yaml"))
   partition = data.aws_partition.current.partition
-  # Mesmos nomes usados em infra/pipeline (CodeBuild) e infra/github_oidc (GitHub Actions, execução manual)
-  producer_roles = [
-    for name in ["${local.cfg.project}-codebuild-publicar", "gha-${local.cfg.project}-sync"] :
-    "arn:${local.partition}:iam::${var.producer_account_id}:role/${name}"
-  ]
+  # Mesmo nome usado em infra/pipeline: a role do CodeBuild que publica
+  producer_roles = ["arn:${local.partition}:iam::${var.producer_account_id}:role/${local.cfg.project}-codebuild-publicar"]
 }
 
 provider "aws" {
@@ -43,7 +40,7 @@ data "aws_iam_policy_document" "trust" {
       type        = "AWS"
       identifiers = ["arn:${local.partition}:iam::${var.producer_account_id}:root"]
     }
-    # Só as roles de sync dos pipelines, não a conta inteira
+    # Só a role de publicação do CodeBuild, não a conta inteira
     condition {
       test     = "ArnEquals"
       variable = "aws:PrincipalArn"

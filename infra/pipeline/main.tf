@@ -1,6 +1,8 @@
-# CodePipeline + CodeBuild. Aplicado À MÃO (o pipeline não gerencia as próprias permissões).
-#   <project>-estrutura        código deste repositório: validar -> apply -> sync
-#   <project>-origem-<nome>    um por repositório de origem: dispara só com mudança em tables/*.yaml
+# CodePipeline + CodeBuild que PUBLICAM metadados no DataZone. Este código só cria os recursos:
+# um pipeline para cada arquivo de cadastrados/. Quem publica é o pipeline, disparado por push em
+# tables/*.yaml do repositório informado no arquivo. Nada aqui cria database ou tabela.
+#
+# Aplicado pelo workflow deploy (GitHub Actions, com aprovação) ou à mão.
 terraform {
   required_version = ">= 1.11"
   required_providers {
@@ -10,47 +12,45 @@ terraform {
 }
 
 locals {
-  cfg       = yamldecode(file("${path.module}/../../config.yaml"))
-  project   = local.cfg.project
-  region    = local.cfg.region
-  account   = data.aws_caller_identity.current.account_id
-  arn       = "arn:${data.aws_partition.current.partition}"
-  state_key = "${local.project}/producer.tfstate" # mesma key usada antes pelo deploy.yml
-  logs      = "/aws/codebuild/${local.project}"
+  cfg     = yamldecode(file("${path.module}/../../config.yaml"))
+  project = local.cfg.project
+  region  = local.cfg.region
+  account = data.aws_caller_identity.current.account_id
+  arn     = "arn:${data.aws_partition.current.partition}"
+  logs    = "/aws/codebuild/${local.project}"
 
   connection_arn = var.connection_arn != "" ? var.connection_arn : aws_codestarconnections_connection.github[0].arn
 
-  # variáveis de ambiente de cada projeto CodeBuild
-  base_projects = {
-    validar = { role = "validar", buildspec = "pipeline/validar.yml", env = {} }
-    apply = {
-      role      = "apply"
-      buildspec = "pipeline/apply.yml"
-      env = {
-        TF_STATE_BUCKET      = var.state_bucket
-        TF_STATE_KEY         = local.state_key
-        TF_STATE_KMS_KEY_ARN = var.state_kms_key_arn
-        TF_VAR_data_bucket   = var.data_bucket
-      }
-    }
-    sync = {
-      role      = "publicar"
-      buildspec = "pipeline/sync.yml"
-      env = {
-        DATAZONE_DOMAIN_ID      = var.datazone_domain_id
-        DATAZONE_DATA_SOURCE_ID = var.datazone_data_source_id
-        DATAZONE_SYNC_ROLE_ARN  = var.datazone_sync_role_arn
-      }
+  # cadastrados/<nome>.yaml -> uma origem. O nome do arquivo é o nome da origem.
+  cadastrados_dir = "${path.module}/../../cadastrados"
+  arquivos = {
+    for f in fileset(local.cadastrados_dir, "*.yaml") :
+    trimsuffix(f, ".yaml") => yamldecode(file("${local.cadastrados_dir}/${f}"))
+  }
+  origens = {
+    for name, o in local.arquivos : name => {
+      repositorio             = tostring(o.repositorio)
+      branch                  = tostring(try(o.branch, "main"))
+      glue_database           = tostring(o.glue_database)
+      glue_database_visao     = tostring(try(o.glue_database_visao, ""))
+      glue_regiao             = tostring(try(o.glue_regiao, local.region))
+      tabela_prefixo          = tostring(try(o.tabela_prefixo, ""))
+      datazone_project_id     = tostring(o.datazone_project_id)
+      datazone_data_source_id = tostring(o.datazone_data_source_id)
+      owner                   = tostring(try(o.owner, ""))
+      domain                  = tostring(try(o.domain, ""))
+      classification          = tostring(try(o.classification, ""))
     }
   }
-  origin_projects = {
-    for name, o in var.origens : "origem-${name}" => {
-      role      = "publicar"
-      buildspec = "pipeline/origem.yml"
-      env = merge(o.glue_database_visao == "" ? {} : { GLUE_DATABASE_VISAO = o.glue_database_visao }, {
+
+  # variáveis de ambiente de cada projeto CodeBuild
+  projects = {
+    for name, o in local.origens : "origem-${name}" => merge(
+      o.glue_database_visao == "" ? {} : { GLUE_DATABASE_VISAO = o.glue_database_visao },
+      {
         ORIGEM_NOME             = name
         GLUE_DATABASE           = o.glue_database
-        GLUE_REGIAO             = o.glue_regiao != "" ? o.glue_regiao : local.region
+        GLUE_REGIAO             = o.glue_regiao
         TABELA_PREFIXO          = o.tabela_prefixo
         PADRAO_OWNER            = o.owner
         PADRAO_DOMAIN           = o.domain
@@ -59,16 +59,15 @@ locals {
         DATAZONE_PROJECT_ID     = o.datazone_project_id
         DATAZONE_DATA_SOURCE_ID = o.datazone_data_source_id
         DATAZONE_SYNC_ROLE_ARN  = var.datazone_sync_role_arn
-      })
-    }
+      }
+    )
   }
-  projects = merge(local.base_projects, local.origin_projects)
 
-  # tabelas Glue que o CodeBuild de publicação precisa enxergar
+  # tabelas Glue que o CodeBuild de publicação precisa ler
   glue_read = distinct(flatten([
-    for o in values(var.origens) : [
+    for o in values(local.origens) : [
       for suffix in flatten(["catalog", [for db in compact([o.glue_database, o.glue_database_visao]) : ["database/${db}", "table/${db}/*"]]]) :
-      "${local.arn}:glue:${o.glue_regiao != "" ? o.glue_regiao : local.region}:${local.account}:${suffix}"
+      "${local.arn}:glue:${o.glue_regiao}:${local.account}:${suffix}"
     ]
   ]))
 }
@@ -171,7 +170,7 @@ resource "aws_s3_bucket_lifecycle_configuration" "artifacts" {
   }
 }
 
-# ---------- Roles do CodeBuild: uma por responsabilidade ----------
+# ---------- Role do CodeBuild: só lê o Glue e assume a role da governança ----------
 data "aws_iam_policy_document" "codebuild_trust" {
   statement {
     actions = ["sts:AssumeRole"]
@@ -182,10 +181,14 @@ data "aws_iam_policy_document" "codebuild_trust" {
   }
 }
 
-resource "aws_iam_role" "codebuild" {
-  for_each           = toset(["validar", "apply", "publicar"])
-  name               = "${local.project}-codebuild-${each.key}" # infra/governance confia na "publicar"
+resource "aws_iam_role" "publicar" {
+  name               = "${local.project}-codebuild-publicar" # infra/governance confia nesta role
   assume_role_policy = data.aws_iam_policy_document.codebuild_trust.json
+}
+
+moved {
+  from = aws_iam_role.codebuild["publicar"]
+  to   = aws_iam_role.publicar
 }
 
 data "aws_iam_policy_document" "codebuild_base" {
@@ -209,56 +212,15 @@ data "aws_iam_policy_document" "codebuild_base" {
   }
 }
 
-resource "aws_iam_role_policy" "codebuild_base" {
-  for_each = aws_iam_role.codebuild
-  name     = "base"
-  role     = each.value.id
-  policy   = data.aws_iam_policy_document.codebuild_base.json
+resource "aws_iam_role_policy" "base" {
+  name   = "base"
+  role   = aws_iam_role.publicar.id
+  policy = data.aws_iam_policy_document.codebuild_base.json
 }
 
-data "aws_iam_policy_document" "apply" {
-  statement {
-    sid       = "StateList"
-    actions   = ["s3:ListBucket", "s3:GetBucketLocation"]
-    resources = ["${local.arn}:s3:::${var.state_bucket}"]
-  }
-  statement {
-    sid       = "StateObject"
-    actions   = ["s3:GetObject", "s3:PutObject"]
-    resources = ["${local.arn}:s3:::${var.state_bucket}/${local.state_key}"]
-  }
-  statement {
-    sid       = "StateLock"
-    actions   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
-    resources = ["${local.arn}:s3:::${var.state_bucket}/${local.state_key}.tflock"]
-  }
-  statement {
-    sid       = "StateKey"
-    actions   = ["kms:Encrypt", "kms:Decrypt", "kms:GenerateDataKey", "kms:DescribeKey"]
-    resources = [var.state_kms_key_arn]
-  }
-  statement {
-    sid = "GlueCatalog"
-    actions = [
-      "glue:GetDatabase", "glue:CreateDatabase", "glue:UpdateDatabase", "glue:DeleteDatabase",
-      "glue:GetTable", "glue:GetTables", "glue:CreateTable", "glue:UpdateTable", "glue:DeleteTable",
-      "glue:GetPartitionIndexes", "glue:GetTags", "glue:TagResource", "glue:UntagResource",
-    ]
-    resources = [
-      for suffix in [
-        "catalog",
-        "database/${local.cfg.glue.database}",
-        "table/${local.cfg.glue.database}/*",
-        "userDefinedFunction/${local.cfg.glue.database}/*",
-      ] : "${local.arn}:glue:${local.region}:${local.account}:${suffix}"
-    ]
-  }
-}
-
-resource "aws_iam_role_policy" "apply" {
-  name   = "apply"
-  role   = aws_iam_role.codebuild["apply"].id
-  policy = data.aws_iam_policy_document.apply.json
+moved {
+  from = aws_iam_role_policy.codebuild_base["publicar"]
+  to   = aws_iam_role_policy.base
 }
 
 data "aws_iam_policy_document" "publicar" {
@@ -279,7 +241,7 @@ data "aws_iam_policy_document" "publicar" {
 
 resource "aws_iam_role_policy" "publicar" {
   name   = "publicar"
-  role   = aws_iam_role.codebuild["publicar"].id
+  role   = aws_iam_role.publicar.id
   policy = data.aws_iam_policy_document.publicar.json
 }
 
@@ -287,7 +249,7 @@ resource "aws_iam_role_policy" "publicar" {
 resource "aws_codebuild_project" "this" {
   for_each       = local.projects
   name           = "${local.project}-${each.key}"
-  service_role   = aws_iam_role.codebuild[each.value.role].arn
+  service_role   = aws_iam_role.publicar.arn
   encryption_key = aws_kms_key.pipeline.arn
   build_timeout  = 60
 
@@ -297,7 +259,7 @@ resource "aws_codebuild_project" "this" {
 
   source {
     type      = "CODEPIPELINE"
-    buildspec = each.value.buildspec
+    buildspec = "pipeline/origem.yml"
   }
 
   environment {
@@ -306,7 +268,7 @@ resource "aws_codebuild_project" "this" {
     type         = "LINUX_CONTAINER"
 
     dynamic "environment_variable" {
-      for_each = each.value.env
+      for_each = each.value
       content {
         name  = environment_variable.key
         value = environment_variable.value
@@ -321,7 +283,7 @@ resource "aws_codebuild_project" "this" {
     }
   }
 
-  depends_on = [aws_iam_role_policy.codebuild_base]
+  depends_on = [aws_iam_role_policy.base]
 }
 
 # ---------- Role do CodePipeline ----------
@@ -374,82 +336,9 @@ resource "aws_iam_role_policy" "pipeline" {
   policy = data.aws_iam_policy_document.pipeline.json
 }
 
-# ---------- Pipeline da estrutura (este repositório) ----------
-resource "aws_codepipeline" "estrutura" {
-  name           = "${local.project}-estrutura"
-  role_arn       = aws_iam_role.pipeline.arn
-  pipeline_type  = "V2"
-  execution_mode = "QUEUED"
-
-  artifact_store {
-    location = aws_s3_bucket.artifacts.id
-    type     = "S3"
-    encryption_key {
-      id   = aws_kms_key.pipeline.arn
-      type = "KMS"
-    }
-  }
-
-  trigger {
-    provider_type = "CodeStarSourceConnection"
-    git_configuration {
-      source_action_name = "codigo"
-      push {
-        branches {
-          includes = [var.branch]
-        }
-        file_paths {
-          includes = ["infra/producer/**", "infra/modules/**", "config.yaml"]
-        }
-      }
-    }
-  }
-
-  stage {
-    name = "Source"
-    action {
-      name             = "codigo"
-      category         = "Source"
-      owner            = "AWS"
-      provider         = "CodeStarSourceConnection"
-      version          = "1"
-      output_artifacts = ["codigo"]
-      configuration = {
-        ConnectionArn    = local.connection_arn
-        FullRepositoryId = var.repositorio_datazone
-        BranchName       = var.branch
-      }
-    }
-  }
-
-  dynamic "stage" {
-    for_each = [
-      { name = "Validar", project = "validar" },
-      { name = "Apply", project = "apply" },
-      { name = "SyncDataZone", project = "sync" },
-    ]
-    content {
-      name = stage.value.name
-      action {
-        name            = stage.value.project
-        category        = "Build"
-        owner           = "AWS"
-        provider        = "CodeBuild"
-        version         = "1"
-        input_artifacts = ["codigo"]
-        configuration = {
-          ProjectName = aws_codebuild_project.this[stage.value.project].name
-        }
-      }
-    }
-  }
-
-  depends_on = [aws_iam_role_policy.pipeline]
-}
-
-# ---------- Um pipeline por repositório de origem ----------
+# ---------- Um pipeline por arquivo de cadastrados/ ----------
 resource "aws_codepipeline" "origem" {
-  for_each       = var.origens
+  for_each       = local.origens
   name           = "${local.project}-origem-${each.key}"
   role_arn       = aws_iam_role.pipeline.arn
   pipeline_type  = "V2"
@@ -464,7 +353,7 @@ resource "aws_codepipeline" "origem" {
     }
   }
 
-  # só arquivo novo ou alterado em tables/ dispara
+  # só arquivo novo ou alterado em tables/ do repositório de origem dispara
   trigger {
     provider_type = "CodeStarSourceConnection"
     git_configuration {
@@ -532,6 +421,21 @@ resource "aws_codepipeline" "origem" {
           EnvironmentVariables = jsonencode([{ name = "ETAPA", value = stage.value.step, type = "PLAINTEXT" }])
         }
       }
+    }
+  }
+
+  lifecycle {
+    precondition {
+      condition     = can(regex("^[a-z0-9-]{1,30}$", each.key))
+      error_message = "cadastrados/${each.key}.yaml: o nome do arquivo (origem) tem até 30 caracteres, minúsculas, números e hífen."
+    }
+    precondition {
+      condition     = can(regex("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", each.value.repositorio))
+      error_message = "cadastrados/${each.key}.yaml: repositorio deve estar no formato dono/repositorio."
+    }
+    precondition {
+      condition     = each.value.classification == "" || contains(["public", "internal", "confidential", "restricted"], each.value.classification)
+      error_message = "cadastrados/${each.key}.yaml: classification deve ser public, internal, confidential ou restricted."
     }
   }
 

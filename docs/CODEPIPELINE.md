@@ -1,32 +1,62 @@
 # Publicação com CodePipeline e CodeBuild
 
-Este repositório guarda o código e a infraestrutura. Outros repositórios (as **origens**) só guardam os arquivos
-`tables/*.yaml`. Quando um desses arquivos é criado ou alterado, um pipeline leva os metadados dele para o asset
-da tabela no DataZone.
+Este repositório guarda o código e a infraestrutura. Cada database a publicar é um arquivo em
+[`cadastrados/`](../cadastrados/). Os repositórios de dados (as **origens**) só guardam os arquivos `tables/*.yaml`.
+Quando um desses arquivos é criado ou alterado, o pipeline da origem leva os metadados dele para o asset da tabela
+no DataZone.
+
+O repositório **não cria database nem tabela**: ele só lê os que já existem no Glue.
 
 ## Os pipelines
 
 ```mermaid
 flowchart LR
-    subgraph O["Repositórios de origem"]
+    subgraph O["Repositórios de dados"]
         A["extract_dynamodb2<br/>tables/*.yaml"]
-        B["outra origem<br/>tables/*.yaml"]
+        B["outro repositório<br/>tables/*.yaml"]
     end
-    D["Repositório datazone<br/>código + Terraform"]
+    D["Este repositório<br/>cadastrados/*.yaml + código"]
     A -->|push| PA["CodePipeline<br/>origem-dynamodb"]
-    B -->|push| PB["CodePipeline<br/>origem-outra"]
+    B -->|push| PB["CodePipeline<br/>origem-outro"]
     D -.->|código| PA
     D -.->|código| PB
-    D -->|push| PE["CodePipeline<br/>estrutura"]
     PA --> DZ["Asset no DataZone"]
     PB --> DZ
-    PE --> G["Tabelas Glue"] --> DZ
 ```
+
+Existe **um pipeline por arquivo de `cadastrados/`**:
 
 | Pipeline | Dispara quando | Estágios |
 |---|---|---|
-| `<project>-origem-<nome>` (um por origem) | muda `tables/*.yaml` na origem | Source → Validar → PublicarDataZone |
-| `<project>-estrutura` | muda `infra/producer/`, `infra/modules/` ou `config.yaml` aqui | Source → Validar → Apply → SyncDataZone |
+| `<project>-origem-<nome>` | muda `tables/*.yaml` no repositório do arquivo | Source → Validar → PublicarDataZone |
+
+Quem cria esses pipelines é o workflow `deploy` do GitHub Actions. Ele só cria os recursos. Quem publica é o pipeline.
+
+## Cadastrar um database
+
+Crie `cadastrados/<origem>.yaml`. O nome do arquivo é o nome da origem (até 30 caracteres: minúsculas, números e hífen).
+O modelo está em [`cadastrados/exemplo.yaml.example`](../cadastrados/exemplo.yaml.example). Arquivos `.example` são ignorados.
+
+| Campo | Obrigatório | O que é |
+|---|---|---|
+| `repositorio` | sim | `dono/repositorio` que tem a pasta `tables/` e dispara o pipeline |
+| `branch` | não (`main`) | branch observada |
+| `glue_database` | sim | database Glue com as tabelas, que já precisa existir |
+| `glue_database_visao` | não | database das views tipadas (ex.: `trusted`); os metadados vão também para elas |
+| `glue_regiao` | não (região do `config.yaml`) | região do Glue |
+| `tabela_prefixo` | não | tabela Glue = `<prefixo><table_name>` do arquivo |
+| `datazone_project_id` | sim | projeto do DataZone dono do data source |
+| `datazone_data_source_id` | sim | data source Glue desse database |
+| `owner`, `domain`, `classification` | não | valores usados quando o arquivo da tabela não informa |
+
+Confira antes de enviar:
+
+```powershell
+python scripts/validar_cadastrados.py
+```
+
+Depois do push na `main`, o `deploy` cria o pipeline (passo de aprovação incluído). Para remover um database,
+apague o arquivo: o pipeline e o projeto CodeBuild são destruídos, e os assets já publicados continuam no DataZone.
 
 ## O que o pipeline de uma origem faz
 
@@ -39,7 +69,6 @@ flowchart LR
 
 Rodar de novo sem mudança nos arquivos não cria revisão.
 
-O pipeline da estrutura não cria tabelas de exemplo. A `vendas` fica em `infra/exemplos` e é [criada só à mão](COMO_EXECUTAR.md#criar-a-tabela-de-exemplo-manual-para-testes): faça isso antes de usar o próprio `datazone` como origem de teste.
 
 ## Padrão do arquivo de tabela
 
@@ -87,57 +116,22 @@ Para criar e publicar tudo sem pipeline, veja [CRIACAO_MANUAL.md](CRIACAO_MANUAL
 
 ## Como instalar
 
-Você precisa de: bucket de state, chave KMS (`infra/github_oidc`), domínio e projeto do DataZone
-([como criar](CRIAR_DOMINIO_PROJETO.md)).
+Você precisa de: bucket de state e domínio e projeto do DataZone ([como criar](CRIAR_DOMINIO_PROJETO.md)).
+O passo a passo completo, com secrets e environment do GitHub, está em [COMO_EXECUTAR.md](COMO_EXECUTAR.md). Resumo:
 
-### 1. Atualizar a role da governança
+1. **Governança** (à mão, uma vez): `infra/governance` cria a role `<project>-datazone-sync`, que só aceita a role
+   `<project>-codebuild-publicar` da conta produtora.
+2. **Produtora** (à mão, uma vez): `infra/github_oidc` cria o OIDC do GitHub, a chave KMS do state e a role
+   `gha-<project>-infra`, usada pelo `deploy`.
+3. **DataZone:** crie o data source Glue de cada database, com **publicação automática**, e deixe a role
+   `<project>-datazone-sync` como membro do projeto dono dele.
+4. **GitHub:** cadastre os secrets, crie o environment `infra-prod` (com aprovação) e envie o código para a `main`.
+5. **Cadastrar:** crie os arquivos em `cadastrados/`. O `deploy` cria os pipelines.
+6. **Conexão:** a conexão com o GitHub nasce **pendente**. No console da AWS: **Developer Tools → Settings →
+   Connections**, abra a conexão, clique em **Update pending connection** e dê acesso a este repositório e a cada origem.
+7. **Primeira execução:** no CodePipeline, abra o pipeline e clique em **Release change**.
 
-Ela ganhou permissão para gravar metadados e passou a aceitar o CodeBuild:
-
-```powershell
-terraform -chdir=infra/governance apply -var="producer_account_id=<conta produtora>"
-```
-
-(Antes, rode o `terraform init` do passo 3 do [COMO_EXECUTAR.md](COMO_EXECUTAR.md).)
-
-### 2. Preparar cada origem no DataZone
-
-- Crie um data source Glue apontando para o database da origem, com **publicação automática**.
-- Garanta que a role `<project>-datazone-sync` é membro do projeto dono desse data source.
-
-### 3. Enviar este código para o GitHub
-
-Os pipelines leem o código do repositório, então ele precisa estar na `main`.
-
-### 4. Criar os pipelines
-
-```powershell
-Copy-Item infra\pipeline\terraform.tfvars.example infra\pipeline\terraform.tfvars
-```
-
-Preencha o `terraform.tfvars` (não vai para o Git). Depois:
-
-```powershell
-terraform -chdir=infra/pipeline init -backend-config="bucket=<bucket de state>" -backend-config="key=datazone/pipeline.tfstate" -backend-config="region=sa-east-1" -backend-config="encrypt=true" -backend-config="use_lockfile=true"
-```
-
-```powershell
-terraform -chdir=infra/pipeline apply
-```
-
-### 5. Autorizar o GitHub
-
-A conexão nasce **pendente**. No console da AWS: **Developer Tools → Settings → Connections**, abra a conexão,
-clique em **Update pending connection** e dê acesso a este repositório e a cada origem.
-
-### 6. Primeira execução
-
-No CodePipeline, abra o pipeline e clique em **Release change**.
-
-## Adicionar uma origem
-
-Acrescente um bloco em `origens` no `terraform.tfvars`, faça o passo 2, libere o repositório na conexão e rode
-`terraform apply`. Nada muda no repositório de origem.
+Sem o GitHub Actions, aplique `infra/pipeline` à mão: veja [CRIACAO_MANUAL.md](CRIACAO_MANUAL.md).
 
 ## Limites
 
@@ -145,16 +139,16 @@ Acrescente um bloco em `origens` no `terraform.tfvars`, faça o passo 2, libere 
 - O data source do DataZone lê o Glue da região do ambiente dele. Uma origem em outra região precisa de um
   ambiente do DataZone nessa região.
 - Apagar um arquivo em `tables/` não remove o asset.
-- O workflow `deploy` do GitHub Actions continua disponível só para execução manual.
 
 ## Problemas comuns
 
 | Mensagem | O que fazer |
 |---|---|
-| `tabelas não encontradas no Glue` | faça o deploy da origem e clique em **Release change** |
+| `tabelas não encontradas no Glue` | faça o deploy da origem (que cria as tabelas) e clique em **Release change** |
 | `asset da tabela ... não encontrado` | o data source não inclui o database da origem |
-| `metadata.owner ausente` | preencha no arquivo ou no padrão da origem |
-| `AccessDenied` no `AssumeRole` | refaça o passo 1 |
-| Source falha com erro de conexão | passo 5 |
+| `metadata.owner ausente` | preencha no arquivo da tabela ou no `owner` do arquivo de `cadastrados/` |
+| `AccessDenied` no `AssumeRole` | aplique de novo `infra/governance` |
+| Source falha com erro de conexão | passo 6 |
+| `deploy` falha em `validar` com erro de `cadastrados/` | rode `python scripts/validar_cadastrados.py` e corrija |
 
 Os logs ficam no CloudWatch, no grupo `/aws/codebuild/<project>`.

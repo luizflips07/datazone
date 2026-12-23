@@ -1,0 +1,15 @@
+# Origem extract_dynamodb2: tabelas DynamoDB capturadas para o data lake (RAW + views trusted).
+repositorio: luizflips07/extract_dynamodb2
+branch: main
+
+glue_database: raw
+glue_database_visao: trusted
+glue_regiao: us-east-1
+tabela_prefixo: dynamodb_
+
+datazone_project_id: cusnol4c8y9l3v
+datazone_data_source_id: 6q3spwoomt98nv
+
+owner: squad-dados
+domain: comercial
+classification: confidential

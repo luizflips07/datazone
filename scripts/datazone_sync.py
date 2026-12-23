@@ -1,28 +1,19 @@
-"""Dispara o data source run do DataZone e espera terminar (estágio sync-datazone).
-
-  DATAZONE_DOMAIN_ID        id do domínio (dzd_...)
-  DATAZONE_DATA_SOURCE_ID   id do data source Glue da conta produtora
+"""Dispara o data source run do DataZone e espera terminar. Usado por publicar_metadados.py.
 
 Idempotente: cada execução inicia um run novo; assets sem mudança ficam como "unchanged".
 Se já houver um run em andamento, espera e inicia o próprio, porque o anterior pode ter lido
-o catálogo antes do apply.
+o catálogo antes da mudança.
 
-Sai com 0 somente se o run terminar com SUCCESS, sem asset com falha e com ao menos um asset. Enquanto
-infra/producer não declarar nenhuma tabela, um run sem assets também vale.
+O run só vale se terminar com SUCCESS, sem asset com falha e com ao menos um asset.
 """
 from __future__ import annotations
 
-import os
-import re
-import sys
 import time
 from pathlib import Path
 
 import yaml
 
 RUNNING = {"REQUESTED", "RUNNING"}
-TABLE_MODULE = re.compile(r'^\s*source\s*=\s*"\.\./modules/glue_table"', re.MULTILINE)
-PRODUCER = Path(__file__).resolve().parents[1] / "infra" / "producer"
 
 
 class SyncError(Exception):
@@ -54,10 +45,6 @@ def wait_run(client, domain: str, run_id: str, deadline: float, poll: float,
         sleep(poll)
 
 
-def has_tables(folder: Path = PRODUCER) -> bool:
-    return any(TABLE_MODULE.search(f.read_text(encoding="utf-8")) for f in folder.glob("*.tf"))
-
-
 def check(run: dict, require_assets: bool = True) -> str:
     """Retorna o resumo do run ou levanta SyncError se a publicação não está garantida."""
     stats = run.get("runStatisticsForAssets") or {}
@@ -81,33 +68,5 @@ def sync(client, domain: str, data_source: str, timeout: float, poll: float,
     return check(wait_run(client, domain, run_id, deadline, poll, sleep, clock), require_assets)
 
 
-def main() -> int:
-    import boto3
-    from botocore.config import Config
-    from botocore.exceptions import BotoCoreError, ClientError
-
-    domain = os.environ.get("DATAZONE_DOMAIN_ID", "").strip()
-    data_source = os.environ.get("DATAZONE_DATA_SOURCE_ID", "").strip()
-    if not domain or not data_source:
-        print("::error::defina DATAZONE_DOMAIN_ID e DATAZONE_DATA_SOURCE_ID")
-        return 1
-    cfg = yamldecode_config()
-    client = boto3.client("datazone", region_name=cfg["region"],
-                          config=Config(retries={"max_attempts": 8, "mode": "adaptive"}))
-    try:
-        summary = sync(client, domain, data_source,
-                       cfg["sync"]["timeout_seconds"], cfg["sync"]["poll_seconds"],
-                       require_assets=has_tables())
-    except (SyncError, BotoCoreError, ClientError) as exc:
-        print(f"::error::sync com o DataZone falhou: {exc}")
-        return 1
-    print(f"publicado no DataZone ({summary})")
-    return 0
-
-
 def yamldecode_config(path: Path = Path(__file__).resolve().parents[1] / "config.yaml") -> dict:
     return yaml.safe_load(path.read_text(encoding="utf-8"))
-
-
-if __name__ == "__main__":
-    sys.exit(main())

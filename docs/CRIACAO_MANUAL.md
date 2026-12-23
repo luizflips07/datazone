@@ -167,18 +167,6 @@ foreach ($a in $AMB_SA, $AMB_US) { aws datazone get-environment --region $SA --d
 
 Se um deles falhar, apague-o (`aws datazone delete-environment`) e crie de novo.
 
-### Database deste repositório
-
-**Por quê:** é o database `vendas_db`, usado pela tabela de exemplo. O data source só pode ser criado se o database
-já existir.
-
-```powershell
-terraform -chdir="$DZ_REPO\infra\producer" init -reconfigure -backend-config="bucket=$STATE_SA" -backend-config="key=catalogo-dados/producer.tfstate" -backend-config="region=$SA" -backend-config="encrypt=true" -backend-config="use_lockfile=true"
-terraform -chdir="$DZ_REPO\infra\producer" apply -var="data_bucket=$DADOS_SA"
-```
-
-A tabela `vendas` é opcional: veja [como criá-la](COMO_EXECUTAR.md#criar-a-tabela-de-exemplo-manual-para-testes).
-
 ## 8. Criar as tabelas DynamoDB de teste
 
 **Por quê:** são a origem dos dados. Precisam de *Streams* (para capturar alterações) e *PITR* (para a carga inicial).
@@ -274,12 +262,11 @@ function New-DataSource($nome, $ambiente, $databases) {
     "{`"glueRunConfiguration`":{`"dataAccessRole`":`"arn:aws:iam::${CONTA}:role/$ACESSO`",`"relationalFilterConfigurations`":[$filtros]}}" | Set-Content "$PASTA\$nome.json" -Encoding ascii
     aws datazone create-data-source --region $SA --domain-identifier $DOMINIO --project-identifier $PROJETO --environment-identifier $ambiente --name $nome --type GLUE --enable-setting ENABLED --publish-on-import --configuration "file://$PASTA\$nome.json" --query id --output text
 }
-$DS_VENDAS = New-DataSource "glue-vendas_db" $AMB_SA @("vendas_db")
 $DS_DYNAMO = New-DataSource "glue-dynamodb" $AMB_US @("raw", "trusted")
-foreach ($d in $DS_VENDAS, $DS_DYNAMO) { aws datazone get-data-source --region $SA --domain-identifier $DOMINIO --identifier $d --query status --output text }
+aws datazone get-data-source --region $SA --domain-identifier $DOMINIO --identifier $DS_DYNAMO --query status --output text
 ```
 
-Os dois precisam mostrar `READY`. Com `FAILED_CREATION`, apague e crie de novo: ele não se recupera sozinho.
+Precisa mostrar `READY`. Para publicar outro database, chame `New-DataSource` com o ambiente da região dele. Com `FAILED_CREATION`, apague e crie de novo: ele não se recupera sozinho.
 
 ## 14. Publicar os metadados
 
@@ -307,13 +294,6 @@ python scripts/publicar_metadados.py publicar
 
 Sem `DATAZONE_SYNC_ROLE_ARN`, o script usa a sua credencial, que precisa ser membro do projeto (passo 6).
 
-Se criou a tabela `vendas`, publique-a também:
-
-```powershell
-$env:DATAZONE_DATA_SOURCE_ID = $DS_VENDAS
-python scripts/datazone_sync.py
-```
-
 ## 15. Conferir
 
 **Por quê:** confirma que o fluxo está ligado de ponta a ponta, e não só que os comandos terminaram.
@@ -321,6 +301,15 @@ python scripts/datazone_sync.py
 1. No console do DataZone, abra o domínio `catalogo-dados` e clique em **Open data portal**.
 2. Pesquise `vendas`. Devem aparecer `dynamodb_vendas` e `local_vendas`.
 3. Abra `local_vendas`: a página mostra a frequência, os dados pessoais e a descrição de cada coluna.
+
+## 16. Passar para o caminho automático (opcional)
+
+**Por quê:** a partir daqui, cada push em `tables/*.yaml` publica sozinho, sem você repetir o passo 14.
+
+1. Crie `cadastrados/dynamodb.yaml` com os IDs deste ambiente (`$PROJETO` e `$DS_DYNAMO`), seguindo o modelo
+   `cadastrados/exemplo.yaml.example`, e confira com `python scripts/validar_cadastrados.py`.
+2. Crie os pipelines com [CODEPIPELINE.md](CODEPIPELINE.md#como-instalar) ou rodando o `deploy`
+   ([COMO_EXECUTAR.md](COMO_EXECUTAR.md)).
 
 ---
 
@@ -351,7 +340,7 @@ A ordem é a **inversa** da criação, porque cada recurso depende dos anteriore
 3. **Captura e RAW:** `terraform destroy` em `infra\producer` e depois em `infra\datalake` do `extract_dynamodb2`, com as
    mesmas variáveis dos passos 9 e 11 (preencha com `ci_config.py` antes).
 4. **Tabelas de teste:** `terraform destroy` em `mock\terraform`.
-5. **Database:** `terraform destroy` em `infra\exemplos` (se usou) e em `infra\producer` deste repositório.
+5. **Pipelines (se criou):** `terraform destroy` em `infra\pipeline`, ou apague os arquivos de `cadastrados/` e rode o deploy.
 6. **Roles:** desanexe as políticas e apague as três roles dos passos 3 e 4. Remova-as também dos administradores do
    Lake Formation (nas duas regiões), senão a próxima alteração ali falha com *invalid principal*.
 7. **Buckets:** no console do S3, **Empty** e depois **Delete**. Os de state por último, pois o Terraform precisa deles.

@@ -14,13 +14,14 @@ Os dois terminam com os valores que o [passo a passo](COMO_EXECUTAR.md) pede:
 | Valor | Usado em |
 |---|---|
 | ID do domínio (`dzd-...` ou `dzd_...`) | secret `DATAZONE_DOMAIN_ID` |
-| ID do projeto | adicionar a role de sync como membro |
+| ID do projeto | adicionar a role de publicação como membro; campo `datazone_project_id` de `cadastrados/` |
 | ID do ambiente | criar o data source |
+| ID do data source | campo `datazone_data_source_id` de `cadastrados/` |
 
 ## Antes de começar
 
 - Credencial com perfil de administrador na conta de governança.
-- Um bucket S3 para os dados do DataZone (pode ser o mesmo `DATA_BUCKET`).
+- Um bucket S3 para os dados do DataZone.
 - Região `sa-east-1` (troque se usar outra).
 
 > O DataZone é um serviço pago. Se for só um teste, apague o ambiente, o projeto e o domínio depois.
@@ -68,7 +69,7 @@ O ID do projeto aparece no endereço (URL) da página do projeto.
 2. Crie um **environment** usando esse profile, por exemplo `lake-produtor`.
 3. Espere o status ficar **Active** (leva alguns minutos).
 
-Agora volte ao [passo a passo](COMO_EXECUTAR.md#3-criar-a-role-de-sync-conta-de-governança), a partir do passo 3.
+Agora volte ao [passo a passo](COMO_EXECUTAR.md#3-criar-a-role-de-publicação-conta-de-governança), a partir do passo 3.
 
 ---
 
@@ -153,15 +154,15 @@ A criação leva alguns minutos. Repita até aparecer `ACTIVE`:
 aws datazone get-environment --region $REGIAO --domain-identifier $DOMINIO --identifier $AMBIENTE --query status --output text
 ```
 
-Agora volte ao [passo a passo](COMO_EXECUTAR.md#3-criar-a-role-de-sync-conta-de-governança), a partir do passo 3.
+Agora volte ao [passo a passo](COMO_EXECUTAR.md#3-criar-a-role-de-publicação-conta-de-governança), a partir do passo 3.
 
-### B8. Criar o data source (depois do primeiro deploy)
+### B8. Criar o data source de cada database
 
-Faça este bloco só **depois** que o primeiro deploy criar o database no Glue. O nome precisa ser igual ao
-`glue.database` do `config.yaml`.
+Faça este bloco para **cada database** a publicar. O database já precisa existir no Glue: o fluxo não o cria.
+Troque `$DATABASE` pelo nome dele.
 
 ```powershell
-$DATABASE = "vendas_db"
+$DATABASE = "<database>"
 @"
 {"glueRunConfiguration":{"dataAccessRole":"arn:aws:iam::${CONTA}:role/$ROLE_ACESSO","relationalFilterConfigurations":[{"databaseName":"$DATABASE","filterExpressions":[{"type":"INCLUDE","expression":"*"}]}]}}
 "@ | Set-Content "$PASTA\data-source.json" -Encoding ascii
@@ -175,15 +176,8 @@ Confira que o status é `READY`:
 aws datazone get-data-source --region $REGIAO --domain-identifier $DOMINIO --identifier $DATA_SOURCE --query status --output text
 ```
 
-Depois cadastre o secret e publique:
-
-```powershell
-gh secret set DATAZONE_DATA_SOURCE_ID --env datazone-sync --body $DATA_SOURCE
-```
-
-```powershell
-gh workflow run deploy.yml --ref main -f modo=sync
-```
+Anote o ID do projeto (`$PROJETO`) e o do data source (`$DATA_SOURCE`): eles vão no arquivo do database em
+`cadastrados/`. Se houver database de views (como `trusted`), inclua um segundo item em `relationalFilterConfigurations`.
 
 ---
 
@@ -193,5 +187,5 @@ gh workflow run deploy.yml --ref main -f modo=sync
 |---|---|
 | Erro ao criar domínio ou ambiente citando a role | a role acabou de ser criada: espere um pouco e repita |
 | `EntityAlreadyExists` ao criar uma role | ela já existe na conta: pule o `create-role` |
-| Data source em `FAILED_CREATION` | o database ainda não existe, ou a role de acesso não consegue ler o Glue. Apague o data source e crie de novo |
+| Data source em `FAILED_CREATION` | o database não existe, ou a role de acesso não consegue ler o Glue. Apague o data source e crie de novo |
 | Projeto não aparece no portal | seu usuário não é membro dele: peça para um dono do domínio adicionar |

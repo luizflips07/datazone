@@ -1,19 +1,23 @@
 name: deploy
 
-# validar -> apply -> sync-datazone. Cada estágio só roda se o anterior passou.
-# O deploy só fica verde se o data source run do DataZone terminar com SUCCESS.
+# Cria/atualiza os recursos que publicam metadados: um CodePipeline por arquivo de cadastrados/.
+# Este fluxo só cria recursos. Quem publica no DataZone é cada pipeline, disparado por push em tables/*.yaml
+# do repositório informado no arquivo (docs/CODEPIPELINE.md).
 #
-# O push na main agora é tratado pelo CodePipeline (infra/pipeline). Este workflow ficou só para
-# execução manual: Actions > deploy > Run workflow (branch main). Ver docs/CODEPIPELINE.md
+# Dispara em push na main que mude cadastrados/, infra/pipeline, pipeline/ ou config.yaml, ou à mão:
+# Actions > deploy > Run workflow (modo plan só mostra o que mudaria).
 on:
+  push:
+    branches: [main]
+    paths: ["cadastrados/**", "infra/pipeline/**", "pipeline/**", "config.yaml"]
   workflow_dispatch:
     inputs:
       modo:
-        description: "completo = validar, apply e sync | plan = só mostra o que mudaria | sync = só publica no DataZone"
+        description: "completo = validar e aplicar | plan = só mostra o que mudaria"
         type: choice
         required: true
         default: completo
-        options: [completo, plan, sync]
+        options: [completo, plan]
 
 run-name: deploy (${{ inputs.modo || 'push' }})
 
@@ -27,27 +31,29 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # 1) fmt, validate, OPA/conftest (metadados obrigatórios) e testes
+  # 1) ruff, pytest, validação de cadastrados/, fmt, validate e Checkov
   validar:
     if: github.ref == 'refs/heads/main'
     uses: ./.github/workflows/validate.yml
 
-  # 2) Cria/atualiza as tabelas no Glue Data Catalog da conta produtora
+  # 2) Cria/atualiza pipelines, projetos CodeBuild, roles e bucket de artefatos
   apply:
     needs: validar
-    if: inputs.modo != 'sync' # no push, inputs.modo é vazio: roda tudo
     runs-on: ubuntu-latest
-    environment: producer-prod # aprovação manual configurada no environment
+    environment: infra-prod # aprovação manual configurada no environment
     env:
-      TF_VAR_data_bucket: ${{ secrets.DATA_BUCKET }}
+      TF_VAR_repositorio_datazone: ${{ github.repository }}
+      TF_VAR_connection_arn: ${{ secrets.CONNECTION_ARN }}
+      TF_VAR_datazone_domain_id: ${{ secrets.DATAZONE_DOMAIN_ID }}
+      TF_VAR_datazone_sync_role_arn: ${{ secrets.DATAZONE_SYNC_ROLE_ARN }}
     defaults:
       run:
-        working-directory: infra/producer
+        working-directory: infra/pipeline
     steps:
       - uses: actions/checkout@v4
       - uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ secrets.PRODUCER_DEPLOY_ROLE_ARN }}
+          role-to-assume: ${{ secrets.INFRA_DEPLOY_ROLE_ARN }}
           mask-aws-account-id: true
           aws-region: ${{ vars.AWS_REGION }}
       - uses: hashicorp/setup-terraform@v3
@@ -59,7 +65,7 @@ jobs:
           PROJECT=$(sed -n 's/^project:[[:space:]]*\([A-Za-z0-9_-]*\).*/\1/p' ../../config.yaml)
           terraform init \
             -backend-config="bucket=${{ secrets.TFSTATE_BUCKET }}" \
-            -backend-config="key=$PROJECT/producer.tfstate" \
+            -backend-config="key=$PROJECT/pipeline.tfstate" \
             -backend-config="region=${{ vars.AWS_REGION }}" \
             -backend-config="use_lockfile=true" \
             -backend-config="encrypt=true" \
@@ -67,42 +73,3 @@ jobs:
       - run: terraform plan -out=tfplan
       - if: inputs.modo != 'plan'
         run: terraform apply tfplan
-
-  # 3) Assume a role da governança, dispara o data source run e espera o resultado.
-  #    Idempotente: reexecutar o pipeline é a retentativa.
-  sync-datazone:
-    needs: [validar, apply]
-    # Depois de um apply com sucesso (menos no modo plan), ou direto no modo sync.
-    # !cancelled() é necessário para o job poder rodar quando o apply foi pulado.
-    if: >-
-      !cancelled() && needs.validar.result == 'success' &&
-      ((needs.apply.result == 'success' && inputs.modo != 'plan') ||
-      (needs.apply.result == 'skipped' && inputs.modo == 'sync'))
-    runs-on: ubuntu-latest
-    environment: datazone-sync
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: { python-version: "3.12" }
-      - run: pip install boto3 pyyaml
-      - name: Credencial da produtora (OIDC)
-        uses: aws-actions/configure-aws-credentials@v4
-        with:
-          role-to-assume: ${{ secrets.PRODUCER_SYNC_ROLE_ARN }}
-          mask-aws-account-id: true
-          aws-region: ${{ vars.AWS_REGION }}
-      - name: sts:AssumeRole na conta de governança
-        uses: aws-actions/configure-aws-credentials@v4
-        with:
-          role-to-assume: ${{ secrets.DATAZONE_SYNC_ROLE_ARN }}
-          mask-aws-account-id: true
-          aws-region: ${{ vars.AWS_REGION }}
-          role-chaining: true
-          role-skip-session-tagging: true
-          role-duration-seconds: 3600
-      - name: StartDataSourceRun + polling
-        run: python scripts/datazone_sync.py
-        env:
-          DATAZONE_DOMAIN_ID: ${{ secrets.DATAZONE_DOMAIN_ID }}
-          DATAZONE_DATA_SOURCE_ID: ${{ secrets.DATAZONE_DATA_SOURCE_ID }}

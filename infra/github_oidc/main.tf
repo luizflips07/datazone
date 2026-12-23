@@ -1,5 +1,5 @@
-# Conta produtora: OIDC GitHub Actions -> AWS, roles do pipeline e a CMK do state/catálogo.
-# Aplicada À MÃO, uma vez (o pipeline não a gerencia, para não poder alterar as próprias permissões).
+# Conta produtora: OIDC GitHub Actions -> AWS, a role que cria os pipelines (infra/pipeline) e a CMK do state.
+# Aplicada À MÃO, uma vez (o deploy não a gerencia, para não poder alterar as próprias permissões).
 terraform {
   required_version = ">= 1.11"
   required_providers {
@@ -32,21 +32,10 @@ variable "state_bucket" {
   description = "Bucket do state do Terraform, já existente (o mesmo de TFSTATE_BUCKET)"
 }
 
-variable "datazone_sync_role_arn" {
-  type        = string
-  description = "ARN da role de sync na conta de governança (output sync_role_arn de infra/governance)"
-}
-
 variable "create_oidc_provider" {
   type        = bool
   default     = true
   description = "false se a conta já tem o provedor token.actions.githubusercontent.com"
-}
-
-variable "encrypt_glue_catalog" {
-  type        = bool
-  default     = false
-  description = "Criptografa o Data Catalog com a CMK. Vale para a CONTA inteira na região: confirme antes."
 }
 
 locals {
@@ -56,17 +45,16 @@ locals {
   account   = data.aws_caller_identity.current.account_id
   partition = data.aws_partition.current.partition
   arn       = "arn:${local.partition}"
-  here      = "${local.region}:${local.account}"
-  glue_db   = local.cfg.glue.database
-  state_key = "${local.project}/producer.tfstate" # mesma key do deploy.yml
-  subject   = var.github_subject_prefix != "" ? var.github_subject_prefix : "repo:${var.github_repository}"
+  state_key = "${local.project}/pipeline.tfstate" # mesma key do deploy.yml
+  # prefixo do bucket de artefatos criado por infra/pipeline
+  bucket_prefix = "${substr(local.project, 0, 20)}-artefatos-"
+  subject       = var.github_subject_prefix != "" ? var.github_subject_prefix : "repo:${var.github_repository}"
 
   provider_arn = var.create_oidc_provider ? aws_iam_openid_connect_provider.github[0].arn : "${local.arn}:iam::${local.account}:oidc-provider/token.actions.githubusercontent.com"
 
   # role -> environment do GitHub que pode assumi-la
   environments = {
-    producer = "producer-prod"
-    sync     = "datazone-sync"
+    infra = "infra-prod"
   }
 }
 
@@ -87,7 +75,7 @@ resource "aws_iam_openid_connect_provider" "github" {
   thumbprint_list = ["6938fd4d98bab03faadb97b34396831e3780aea1"] # a AWS valida o certificado do GitHub por conta própria
 }
 
-# ---------- CMK do state e do catálogo ----------
+# ---------- CMK do state ----------
 data "aws_iam_policy_document" "key" {
   #checkov:skip=CKV_AWS_109:política de chave KMS, Resource "*" é a própria chave
   #checkov:skip=CKV_AWS_111:política de chave KMS, Resource "*" é a própria chave
@@ -104,7 +92,7 @@ data "aws_iam_policy_document" "key" {
 }
 
 resource "aws_kms_key" "this" {
-  description             = "CMK do state e do Data Catalog de ${local.project}"
+  description             = "CMK do state de ${local.project}"
   enable_key_rotation     = true
   deletion_window_in_days = 30
   policy                  = data.aws_iam_policy_document.key.json
@@ -113,20 +101,6 @@ resource "aws_kms_key" "this" {
 resource "aws_kms_alias" "this" {
   name          = "alias/${local.project}"
   target_key_id = aws_kms_key.this.key_id
-}
-
-resource "aws_glue_data_catalog_encryption_settings" "this" {
-  count = var.encrypt_glue_catalog ? 1 : 0
-  data_catalog_encryption_settings {
-    encryption_at_rest {
-      catalog_encryption_mode = "SSE-KMS"
-      sse_aws_kms_key_id      = aws_kms_key.this.arn
-    }
-    connection_password_encryption {
-      return_connection_password_encrypted = true
-      aws_kms_key_id                       = aws_kms_key.this.arn
-    }
-  }
 }
 
 # ---------- Quem pode assumir: só este repositório, cada role no seu environment ----------
@@ -160,8 +134,13 @@ resource "aws_iam_role" "this" {
   max_session_duration = 3600
 }
 
-# ---------- apply: state próprio, CMK e o database do Glue. Nenhum acesso à governança ----------
-data "aws_iam_policy_document" "producer" {
+
+# ---------- infra: aplica infra/pipeline (CodePipeline, CodeBuild, roles e bucket de artefatos) ----------
+# Só permissões (Allow), sempre limitadas aos recursos com o prefixo do projeto. Não acessa Glue, DataZone nem dados.
+data "aws_iam_policy_document" "infra" {
+  #checkov:skip=CKV_AWS_109:IAM limitado às roles do projeto (role/<project>-*)
+  #checkov:skip=CKV_AWS_111:ações de escrita limitadas aos recursos do projeto; kms:CreateKey e codestar-connections:CreateConnection não aceitam ARN
+  #checkov:skip=CKV_AWS_356:kms:CreateKey e kms:ListAliases não aceitam ARN de recurso
   statement {
     sid       = "StateList"
     actions   = ["s3:ListBucket", "s3:GetBucketLocation"]
@@ -178,55 +157,96 @@ data "aws_iam_policy_document" "producer" {
     resources = ["${local.arn}:s3:::${var.state_bucket}/${local.state_key}.tflock"]
   }
   statement {
-    sid       = "ProjectKey"
+    sid       = "StateKey"
     actions   = ["kms:Encrypt", "kms:Decrypt", "kms:GenerateDataKey", "kms:DescribeKey"]
     resources = [aws_kms_key.this.arn]
   }
+
   statement {
-    sid = "GlueCatalog"
+    sid = "ProjectRoles"
     actions = [
-      "glue:GetDatabase", "glue:CreateDatabase", "glue:UpdateDatabase", "glue:DeleteDatabase",
-      "glue:GetTable", "glue:GetTables", "glue:CreateTable", "glue:UpdateTable", "glue:DeleteTable",
-      "glue:GetPartitionIndexes", "glue:GetTags", "glue:TagResource", "glue:UntagResource",
+      "iam:CreateRole", "iam:DeleteRole", "iam:GetRole", "iam:TagRole", "iam:UntagRole", "iam:ListRoleTags",
+      "iam:UpdateAssumeRolePolicy", "iam:UpdateRole", "iam:PutRolePolicy", "iam:GetRolePolicy",
+      "iam:DeleteRolePolicy", "iam:ListRolePolicies", "iam:ListAttachedRolePolicies", "iam:ListInstanceProfilesForRole",
+    ]
+    resources = ["${local.arn}:iam::${local.account}:role/${local.project}-*"]
+  }
+  statement {
+    sid       = "PassProjectRoles"
+    actions   = ["iam:PassRole"]
+    resources = ["${local.arn}:iam::${local.account}:role/${local.project}-*"]
+    condition {
+      test     = "StringEquals"
+      variable = "iam:PassedToService"
+      values   = ["codebuild.amazonaws.com", "codepipeline.amazonaws.com"]
+    }
+  }
+
+  statement {
+    sid = "Pipelines"
+    actions = [
+      "codepipeline:CreatePipeline", "codepipeline:GetPipeline", "codepipeline:UpdatePipeline", "codepipeline:DeletePipeline",
+      "codepipeline:ListTagsForResource", "codepipeline:TagResource", "codepipeline:UntagResource",
+    ]
+    resources = ["${local.arn}:codepipeline:${local.region}:${local.account}:${local.project}-*"]
+  }
+  statement {
+    sid = "BuildProjects"
+    actions = [
+      "codebuild:CreateProject", "codebuild:BatchGetProjects", "codebuild:UpdateProject", "codebuild:DeleteProject",
+    ]
+    resources = ["${local.arn}:codebuild:${local.region}:${local.account}:project/${local.project}-*"]
+  }
+  statement {
+    sid = "GitHubConnection"
+    actions = [
+      "codestar-connections:CreateConnection", "codestar-connections:GetConnection", "codestar-connections:DeleteConnection",
+      "codestar-connections:ListTagsForResource", "codestar-connections:TagResource", "codestar-connections:UntagResource",
+      "codeconnections:CreateConnection", "codeconnections:GetConnection", "codeconnections:DeleteConnection",
+      "codeconnections:ListTagsForResource", "codeconnections:TagResource", "codeconnections:UntagResource",
     ]
     resources = [
-      "${local.arn}:glue:${local.here}:catalog",
-      "${local.arn}:glue:${local.here}:database/${local.glue_db}",
-      "${local.arn}:glue:${local.here}:table/${local.glue_db}/*",
-      "${local.arn}:glue:${local.here}:userDefinedFunction/${local.glue_db}/*", # exigido por DeleteDatabase
+      "${local.arn}:codestar-connections:${local.region}:${local.account}:connection/*",
+      "${local.arn}:codeconnections:${local.region}:${local.account}:connection/*",
     ]
   }
-}
 
-# ---------- sync: a única coisa que faz é assumir a role da governança ----------
-data "aws_iam_policy_document" "sync" {
   statement {
-    sid       = "AssumeDataZoneSync"
-    actions   = ["sts:AssumeRole"]
-    resources = [var.datazone_sync_role_arn]
+    sid       = "ArtifactBuckets"
+    actions   = ["s3:*"]
+    resources = ["${local.arn}:s3:::${local.bucket_prefix}*", "${local.arn}:s3:::${local.bucket_prefix}*/*"]
+  }
+
+  statement {
+    sid       = "KeyCreate"
+    actions   = ["kms:CreateKey", "kms:ListAliases"]
+    resources = ["*"]
+  }
+  statement {
+    sid = "PipelineKey"
+    actions = [
+      "kms:DescribeKey", "kms:GetKeyPolicy", "kms:PutKeyPolicy", "kms:GetKeyRotationStatus", "kms:EnableKeyRotation",
+      "kms:DisableKeyRotation", "kms:ListResourceTags", "kms:TagResource", "kms:UntagResource", "kms:ScheduleKeyDeletion",
+      "kms:Encrypt", "kms:Decrypt", "kms:GenerateDataKey",
+    ]
+    resources = ["${local.arn}:kms:${local.region}:${local.account}:key/*"]
+  }
+  statement {
+    sid       = "PipelineKeyAlias"
+    actions   = ["kms:CreateAlias", "kms:DeleteAlias", "kms:UpdateAlias"]
+    resources = ["${local.arn}:kms:${local.region}:${local.account}:alias/${local.project}-*", "${local.arn}:kms:${local.region}:${local.account}:key/*"]
   }
 }
 
-resource "aws_iam_role_policy" "producer" {
-  name   = "deploy"
-  role   = aws_iam_role.this["producer"].id
-  policy = data.aws_iam_policy_document.producer.json
+resource "aws_iam_role_policy" "infra" {
+  name   = "deploy-pipeline"
+  role   = aws_iam_role.this["infra"].id
+  policy = data.aws_iam_policy_document.infra.json
 }
 
-resource "aws_iam_role_policy" "sync" {
-  name   = "assume-datazone-sync"
-  role   = aws_iam_role.this["sync"].id
-  policy = data.aws_iam_policy_document.sync.json
-}
-
-output "producer_role_arn" {
-  description = "Secret PRODUCER_DEPLOY_ROLE_ARN (environment producer-prod)"
-  value       = aws_iam_role.this["producer"].arn
-}
-
-output "sync_role_arn" {
-  description = "Secret PRODUCER_SYNC_ROLE_ARN (environment datazone-sync)"
-  value       = aws_iam_role.this["sync"].arn
+output "infra_role_arn" {
+  description = "Secret INFRA_DEPLOY_ROLE_ARN (environment infra-prod)"
+  value       = aws_iam_role.this["infra"].arn
 }
 
 output "kms_key_arn" {

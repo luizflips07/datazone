@@ -1,0 +1,20 @@
+# Modelo de um database cadastrado. Copie para cadastrados/<origem>.yaml (o nome do arquivo é o nome da origem:
+# até 30 caracteres, minúsculas, números e hífen) e envie para a main.
+# Cada arquivo .yaml desta pasta cria um pipeline <project>-origem-<origem> no CodePipeline, que publica os
+# metadados no DataZone sempre que tables/*.yaml mudar no repositório abaixo. Arquivos .example são ignorados.
+
+repositorio: dono/repo-de-dados        # obrigatório: repositório com a pasta tables/ (dono/repositorio)
+branch: main                           # opcional (padrão main)
+
+glue_database: raw                     # obrigatório: database Glue que já existe e será lido
+glue_database_visao: trusted           # opcional: database das views tipadas (colunas do arquivo)
+glue_regiao: us-east-1                 # opcional (padrão: region do config.yaml)
+tabela_prefixo: dynamodb_              # opcional: tabela Glue = <prefixo><table_name> do arquivo
+
+datazone_project_id: xxxxxxxxxxxxxx    # obrigatório: projeto dono do data source
+datazone_data_source_id: xxxxxxxxxxxxxx  # obrigatório: data source Glue desse database
+
+# Valores usados quando o arquivo da tabela não informa
+owner: squad-dados
+domain: comercial
+classification: confidential           # public | internal | confidential | restricted

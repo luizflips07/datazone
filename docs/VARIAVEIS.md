@@ -10,34 +10,30 @@ o erro só aparece mais tarde, na execução.
 
 | # | Onde | O que se define | De onde vem o valor |
 |---|---|---|---|
-| 1 | [`config.yaml`](#1-configyaml) | nomes, região, database, tags | você escolhe |
+| 1 | [`config.yaml`](#1-configyaml) | nome do projeto, região, tags | você escolhe |
 | 2 | [Criação do DataZone](#2-criação-do-datazone-powershell) | IDs do domínio, projeto e data source | a AWS gera |
-| 3 | [`infra/governance`](#3-terraform-infragovernance) | role de sync | você informa a conta; o Terraform devolve o ARN |
-| 4 | [`infra/github_oidc`](#4-terraform-infragithub_oidc) | roles do pipeline e chave KMS | você informa o repositório; o Terraform devolve os ARNs |
+| 3 | [`infra/governance`](#3-terraform-infragovernance) | role de publicação | você informa a conta; o Terraform devolve o ARN |
+| 4 | [`infra/github_oidc`](#4-terraform-infragithub_oidc) | role do deploy e chave KMS | você informa o repositório; o Terraform devolve os ARNs |
 | 5 | [GitHub](#5-github-variável-e-secrets) | variável e secrets | passos anteriores |
-| 6 | [Workflows](#6-github-actions-workflows) | entrada manual e variáveis de ambiente | o GitHub monta na execução |
-| 7 | [`infra/producer` e módulo](#7-terraform-infraproducer) | tabelas | você escreve nos arquivos `.tf` |
-| 8 | [Script de sync](#8-script-de-sync-scriptsdatazone_syncpy) | variáveis de ambiente | o workflow entrega |
-| 9 | [Scripts de teste](#9-scripts-de-teste-testes) | parâmetros | você passa na linha de comando |
-
-> O DataZone só cria o **data source** depois que o database existe no Glue, ou seja, depois do primeiro deploy.
-> Até lá, use um valor provisório no secret `DATAZONE_DATA_SOURCE_ID`.
+| 6 | [`cadastrados/`](#6-cadastrados) | um arquivo por database | você escreve |
+| 7 | [`infra/pipeline`](#7-terraform-infrapipeline) | pipelines e projetos CodeBuild | arquivos de `cadastrados/` e secrets |
+| 8 | [Workflows](#8-github-actions-workflows) | entrada manual e variáveis de ambiente | o GitHub monta na execução |
+| 9 | [Script de publicação](#9-script-de-publicação-scriptspublicar_metadadospy) | variáveis de ambiente | o CodeBuild entrega |
+| 10 | [Scripts de teste](#10-scripts-de-teste-testes) | parâmetros | você passa na linha de comando |
 
 ---
 
 ## 1. `config.yaml`
 
-Arquivo na raiz, versionado no Git. **Não coloque aqui** contas, ARNs, IDs ou nomes reais de bucket.
+Arquivo na raiz, versionado no Git. **Não coloque aqui** contas, ARNs ou nomes reais de bucket.
 
 | Variável | O que faz | Valores aceitos | Não aceitos | Usada por |
 |---|---|---|---|---|
-| `project` | Prefixo das roles, do alias KMS e do caminho do state | Letras, números, `-` e `_`, **sem aspas**. Até 50 caracteres (limite do nome de role) | Espaços, acentos, pontos, valor entre aspas (o `deploy.yml` não lê) | `deploy.yml`, `github_oidc`, `governance`, `producer` |
-| `environment` | Tag `environment` nos recursos do Glue | Texto livre, ex.: `dev`, `prod` | | `producer` |
-| `region` | Região de todos os recursos | Código de região AWS, ex.: `sa-east-1`. Deve ser **igual** à variável `AWS_REGION` do GitHub | Nome por extenso (`São Paulo`) | Terraform e script de sync |
-| `glue.database` | Nome do database criado no Glue | Minúsculas, números e `_` | `-`, espaços, acentos | `producer`, `github_oidc`, `testes_aws.ps1` |
-| `glue.data_bucket` | Bucket dos dados, usado só se `data_bucket` vier vazio | Nome de bucket, sem `s3://` | O exemplo `exemplo-datalake-000` é **recusado** no apply (validado) | `producer` |
-| `sync.timeout_seconds` | Tempo máximo esperando o DataZone | Número inteiro positivo, até `2100` (o job é cortado em 40 minutos) | Texto | script de sync |
-| `sync.poll_seconds` | Intervalo entre as consultas de andamento | Número positivo, menor que o timeout | Texto, negativo | script de sync |
+| `project` | Prefixo das roles, do alias KMS, dos pipelines e do caminho do state | Letras, números, `-` e `_`, **sem aspas**. Até 50 caracteres (limite do nome de role) | Espaços, acentos, pontos, valor entre aspas (o `deploy.yml` não lê) | `deploy.yml`, `github_oidc`, `governance`, `pipeline` |
+| `environment` | Informativo | Texto livre, ex.: `dev`, `prod` | | |
+| `region` | Região de todos os recursos | Código de região AWS, ex.: `sa-east-1`. Deve ser **igual** à variável `AWS_REGION` do GitHub | Nome por extenso (`São Paulo`) | Terraform e scripts |
+| `sync.timeout_seconds` | Tempo máximo esperando o data source run do DataZone | Número inteiro positivo, até `2100` (o job é cortado em 40 minutos) | Texto | script de publicação |
+| `sync.poll_seconds` | Intervalo entre as consultas de andamento | Número positivo, menor que o timeout | Texto, negativo | script de publicação |
 | `tags.*` | Tags aplicadas aos recursos AWS | Pares `chave: "valor"` | As chaves `project`, `managed-by` e `layer` são sobrescritas pelo Terraform | todos os stacks |
 
 ---
@@ -50,17 +46,17 @@ Quem cria pelo console da AWS não precisa delas.
 | Ordem | Variável | O que guarda | Como é criada |
 |---|---|---|---|
 | 1 | `$REGIAO` | Região | você define (`sa-east-1`) |
-| 2 | `$BUCKET_DADOS` | Bucket dos dados | você define |
+| 2 | `$BUCKET_DADOS` | Bucket dos dados do DataZone | você define |
 | 3 | `$CONTA` | ID da conta AWS | `aws sts get-caller-identity` |
 | 4 | `$PASTA` | Pasta temporária dos arquivos JSON | `$env:TEMP\datazone-setup` |
 | 5 | `$DOMINIO` | **ID do domínio** → secret `DATAZONE_DOMAIN_ID` | `aws datazone create-domain` |
 | 6 | `$ROLE_ACESSO` | Nome da role de acesso ao Glue | montado: `AmazonDataZoneGlueManageAccessRole-<região>-<domínio>` |
 | 7 | `$BLUEPRINT` | ID do blueprint `DefaultDataLake` | `aws datazone list-environment-blueprints` |
-| 8 | `$PROJETO` | ID do projeto | `aws datazone create-project` |
+| 8 | `$PROJETO` | **ID do projeto** → `datazone_project_id` | `aws datazone create-project` |
 | 9 | `$PERFIL` | ID do perfil de ambiente | `aws datazone create-environment-profile` |
 | 10 | `$AMBIENTE` | ID do ambiente | `aws datazone create-environment` |
-| 11 | `$DATABASE` | Nome do database | você define; **igual** a `glue.database` |
-| 12 | `$DATA_SOURCE` | **ID do data source** → secret `DATAZONE_DATA_SOURCE_ID` | `aws datazone create-data-source` |
+| 11 | `$DATABASE` | Nome do database a publicar | você define; **igual** a `glue_database` |
+| 12 | `$DATA_SOURCE` | **ID do data source** → `datazone_data_source_id` | `aws datazone create-data-source` |
 
 ---
 
@@ -72,7 +68,7 @@ Arquivo: `infra/governance/main.tf`. Aplicado à mão, uma vez, na conta de **go
 
 | Variável | Obrigatória | O que faz | Valores aceitos | Não aceitos |
 |---|---|---|---|---|
-| `producer_account_id` | Sim | Conta cuja role de sync poderá assumir a role criada aqui | Exatamente 12 dígitos (validado) | Com hífens ou espaços, ARN |
+| `producer_account_id` | Sim | Conta cuja role de publicação poderá assumir a role criada aqui | Exatamente 12 dígitos (validado) | Com hífens ou espaços, ARN |
 
 ```powershell
 terraform apply -var="producer_account_id=<12 dígitos>"
@@ -84,13 +80,13 @@ terraform apply -var="producer_account_id=<12 dígitos>"
 |---|---|
 | `cfg` | `config.yaml` lido |
 | `partition` | partição AWS (`aws`) |
-| `producer_sync_role` | ARN `.../role/gha-<project>-sync` da conta produtora |
+| `producer_roles` | ARN `.../role/<project>-codebuild-publicar` da conta produtora, a única que pode assumir a role |
 
 ### Saída
 
 | Output | O que é | Para onde vai |
 |---|---|---|
-| `sync_role_arn` | Role `<project>-datazone-sync` | secret `DATAZONE_SYNC_ROLE_ARN` e variável `datazone_sync_role_arn` do passo 4 |
+| `sync_role_arn` | Role `<project>-datazone-sync` | secret `DATAZONE_SYNC_ROLE_ARN` |
 
 ---
 
@@ -102,35 +98,33 @@ Arquivo: `infra/github_oidc/main.tf`. Aplicado à mão, uma vez, na conta **prod
 
 | Variável | Obrigatória | Padrão | O que faz | Valores aceitos | Não aceitos |
 |---|---|---|---|---|---|
-| `github_repository` | Sim | | Repositório autorizado a usar as roles | `dono/repositorio` (validado) | Curinga `*`, URL completa |
+| `github_repository` | Sim | | Repositório autorizado a usar a role | `dono/repositorio` (validado) | Curinga `*`, URL completa |
 | `github_subject_prefix` | Não | `""` | Para repositório com *subject imutável* | vazio ou `repo:<dono>@<id>/<repo>@<id>` (validado) | Curinga `*`, IDs não numéricos |
 | `state_bucket` | Sim | | Bucket do state, já existente | Nome do bucket; o mesmo do secret `TFSTATE_BUCKET` | `s3://...`, ARN |
-| `datazone_sync_role_arn` | Sim | | Role que o pipeline pode assumir na governança | ARN: output `sync_role_arn` do **passo 3** | O `sync_role_arn` do passo 4 |
 | `create_oidc_provider` | Não | `true` | Cria o provedor OIDC do GitHub | `true`; `false` se a conta já tem um | |
-| `encrypt_glue_catalog` | Não | `false` | Criptografa o Data Catalog com a chave KMS | `true` ou `false`. Atenção: `true` vale para a **conta inteira** na região | |
 
 ### Calculadas (`locals`)
 
 | Nome | Conteúdo |
 |---|---|
-| `cfg`, `project`, `region`, `glue_db` | lidos do `config.yaml` |
+| `cfg`, `project`, `region` | lidos do `config.yaml` |
 | `account`, `partition` | descobertos pela credencial em uso |
-| `arn`, `here` | pedaços usados para montar os ARNs |
-| `state_key` | `<project>/producer.tfstate` |
+| `arn` | pedaço usado para montar os ARNs |
+| `state_key` | `<project>/pipeline.tfstate`, o único objeto do state que a role pode escrever |
+| `bucket_prefix` | prefixo do bucket de artefatos que a role pode gerenciar |
 | `subject` | `github_subject_prefix`, ou `repo:<github_repository>` |
 | `provider_arn` | ARN do provedor OIDC (criado ou existente) |
-| `environments` | `producer` → `producer-prod`; `sync` → `datazone-sync` |
+| `environments` | `infra` → `infra-prod` |
 
 ### Saídas
 
 | Output | O que é | Secret no GitHub |
 |---|---|---|
-| `producer_role_arn` | Role `gha-<project>-producer` | `PRODUCER_DEPLOY_ROLE_ARN` |
-| `sync_role_arn` | Role `gha-<project>-sync` | `PRODUCER_SYNC_ROLE_ARN` |
+| `infra_role_arn` | Role `gha-<project>-infra` | `INFRA_DEPLOY_ROLE_ARN` |
 | `kms_key_arn` | Chave KMS `alias/<project>` | `TFSTATE_KMS_KEY_ARN` |
 
-> **Cuidado:** os passos 3 e 4 têm um output chamado `sync_role_arn`, e são **roles diferentes**.
-> O do passo 3 vai em `DATAZONE_SYNC_ROLE_ARN`; o do passo 4, em `PRODUCER_SYNC_ROLE_ARN`.
+A role `infra` só tem permissões `Allow`: state, roles `<project>-*`, pipelines e projetos `<project>-*`, conexão do
+GitHub, buckets `<project>-artefatos-*` e chaves KMS. Não tem acesso a Glue, DataZone nem dados.
 
 ### Backend dos stacks manuais
 
@@ -148,48 +142,88 @@ Passado com `-backend-config` no `terraform init`:
 ## 5. GitHub: variável e secrets
 
 Criados com a GitHub CLI ou em **Settings → Secrets and variables → Actions** e **Settings → Environments**.
-Os environments `producer-prod` e `datazone-sync` precisam existir antes.
+O environment `infra-prod` precisa existir antes.
 
 | Ordem | Nome | Tipo | Onde fica | O que é | Valor aceito | De onde vem |
 |---|---|---|---|---|---|---|
-| 1 | `AWS_REGION` | variável | repositório | Região do pipeline | ex.: `sa-east-1`, igual a `region` | `config.yaml` |
+| 1 | `AWS_REGION` | variável | repositório | Região do deploy | ex.: `sa-east-1`, igual a `region` | `config.yaml` |
 | 2 | `TFSTATE_BUCKET` | secret | repositório | Bucket do state | nome, sem `s3://` | você criou |
-| 3 | `DATA_BUCKET` | secret | repositório | Bucket dos dados | nome, sem `s3://` | você criou |
-| 4 | `PRODUCER_DEPLOY_ROLE_ARN` | secret | `producer-prod` | Role do apply | `arn:aws:iam::<conta>:role/gha-<project>-producer` | passo 4 |
-| 5 | `TFSTATE_KMS_KEY_ARN` | secret | `producer-prod` | Chave que criptografa o state | `arn:aws:kms:<região>:<conta>:key/<id>` | passo 4 |
-| 6 | `PRODUCER_SYNC_ROLE_ARN` | secret | `datazone-sync` | Role do sync na produtora | `arn:aws:iam::<conta>:role/gha-<project>-sync` | passo 4 |
-| 7 | `DATAZONE_SYNC_ROLE_ARN` | secret | `datazone-sync` | Role do sync na governança | `arn:aws:iam::<conta>:role/<project>-datazone-sync` | passo 3 |
-| 8 | `DATAZONE_DOMAIN_ID` | secret | `datazone-sync` | Domínio do DataZone | ID que começa com `dzd` (não o nome) | passo 2 |
-| 9 | `DATAZONE_DATA_SOURCE_ID` | secret | `datazone-sync` | Data source do Glue | ID (não o nome) | passo 2, após o primeiro deploy |
+| 3 | `INFRA_DEPLOY_ROLE_ARN` | secret | `infra-prod` | Role do deploy | `arn:aws:iam::<conta>:role/gha-<project>-infra` | passo 4 |
+| 4 | `TFSTATE_KMS_KEY_ARN` | secret | `infra-prod` | Chave que criptografa o state | `arn:aws:kms:<região>:<conta>:key/<id>` | passo 4 |
+| 5 | `DATAZONE_SYNC_ROLE_ARN` | secret | `infra-prod` | Role de publicação na governança | `arn:aws:iam::<conta>:role/<project>-datazone-sync` | passo 3 |
+| 6 | `DATAZONE_DOMAIN_ID` | secret | `infra-prod` | Domínio do DataZone | ID que começa com `dzd` (não o nome) | passo 2 |
+| 7 | `CONNECTION_ARN` | secret (opcional) | `infra-prod` | Conexão com o GitHub já existente | ARN de conexão. Vazio = o deploy cria uma | console AWS |
 
 ```powershell
 gh variable set AWS_REGION --body "sa-east-1"
 ```
 
 ```powershell
-gh secret set DATA_BUCKET --body "<nome do bucket>"
-```
-
-```powershell
-gh secret set DATAZONE_DOMAIN_ID --env datazone-sync --body "<id do domínio>"
+gh secret set DATAZONE_DOMAIN_ID --env infra-prod --body "<id do domínio>"
 ```
 
 Um secret cadastrado no environment errado chega **vazio** ao job.
 
 ---
 
-## 6. GitHub Actions (workflows)
+## 6. `cadastrados/`
+
+Um arquivo `cadastrados/<origem>.yaml` por database. O nome do arquivo (sem `.yaml`) é o nome da origem: até 30
+caracteres, minúsculas, números e hífen. Arquivos `.example` são ignorados. Validado por `scripts/validar_cadastrados.py`
+e pelo Terraform.
+
+| Campo | Obrigatório | Padrão | O que faz | Valores aceitos | Não aceitos |
+|---|---|---|---|---|---|
+| `repositorio` | Sim | | Repositório que dispara o pipeline | `dono/repositorio` | URL, curinga |
+| `branch` | Não | `main` | Branch observada | nome da branch | |
+| `glue_database` | Sim | | Database Glue com as tabelas | nome de database existente | |
+| `glue_database_visao` | Não | vazio | Database das views tipadas | nome de database existente | |
+| `glue_regiao` | Não | `region` do `config.yaml` | Região do Glue | código de região | |
+| `tabela_prefixo` | Não | vazio | Tabela Glue = `<prefixo><table_name>` | texto | |
+| `datazone_project_id` | Sim | | Projeto dono do data source | ID | nome do projeto, valor de exemplo (`xxxx`) |
+| `datazone_data_source_id` | Sim | | Data source Glue do database | ID | nome, valor de exemplo (`xxxx`) |
+| `owner`, `domain` | Não | vazio | Usados quando o arquivo da tabela não informa | texto | |
+| `classification` | Não | vazio | Idem | `public`, `internal`, `confidential`, `restricted` | qualquer outro |
+
+Dois arquivos não podem ter o mesmo repositório, branch, database e região. Qualquer outro campo é recusado.
+
+---
+
+## 7. Terraform `infra/pipeline`
+
+Aplicado pelo workflow `deploy` (ou à mão). State: `<project>/pipeline.tfstate`.
+
+| Variável | Obrigatória | Padrão | O que faz | Valores aceitos |
+|---|---|---|---|---|
+| `repositorio_datazone` | Sim | | Este repositório, de onde o CodeBuild baixa o código | `dono/repositorio` (validado). No deploy: `github.repository` |
+| `branch` | Não | `main` | Branch deste repositório | nome da branch |
+| `connection_arn` | Não | `""` | Conexão com o GitHub já existente | ARN; vazio = cria uma |
+| `datazone_domain_id` | Sim | | Domínio do DataZone | ID `dzd-...` |
+| `datazone_sync_role_arn` | Sim | | Role que o CodeBuild assume na governança | output `sync_role_arn` de `infra/governance` |
+
+Os databases e os repositórios **não** são variáveis: vêm dos arquivos de `cadastrados/`.
+
+Para cada arquivo, o Terraform cria `<project>-origem-<origem>` (CodePipeline) e o projeto CodeBuild de mesmo nome.
+Os demais recursos são únicos: conexão, chave KMS, bucket de artefatos e as roles `<project>-codebuild-publicar` e
+`<project>-codepipeline`.
+
+Saídas: `connection_arn`, `pipelines`, `codebuild_publicar_role_arn`.
+
+---
+
+## 8. GitHub Actions (workflows)
 
 ### `.github/workflows/deploy.yml`
 
 | Variável | Job | O que faz | Valores | Origem |
 |---|---|---|---|---|
-| `inputs.modo` | todos | Escolhe as etapas da execução manual | `completo` (padrão), `plan`, `sync`. Outros são recusados. Vazio no push, que roda tudo | tela **Run workflow** ou `-f modo=` |
-| `TF_VAR_data_bucket` | `apply` | Entrega o bucket à variável `data_bucket` do Terraform | nome de bucket | `secrets.DATA_BUCKET` |
+| `inputs.modo` | `apply` | Escolhe a execução manual | `completo` (padrão), `plan`. Outros são recusados. Vazio no push, que aplica | tela **Run workflow** ou `-f modo=` |
+| `TF_VAR_repositorio_datazone` | `apply` | Variável `repositorio_datazone` | `dono/repositorio` | `github.repository` |
+| `TF_VAR_connection_arn` | `apply` | Variável `connection_arn` | ARN ou vazio | `secrets.CONNECTION_ARN` |
+| `TF_VAR_datazone_domain_id` | `apply` | Variável `datazone_domain_id` | ID | `secrets.DATAZONE_DOMAIN_ID` |
+| `TF_VAR_datazone_sync_role_arn` | `apply` | Variável `datazone_sync_role_arn` | ARN | `secrets.DATAZONE_SYNC_ROLE_ARN` |
 | `KMS_KEY_ARN` | `apply` | Chave usada no `terraform init` | ARN | `secrets.TFSTATE_KMS_KEY_ARN` |
 | `PROJECT` | `apply` | Monta o caminho do state | texto | lido de `project` no `config.yaml` |
-| `DATAZONE_DOMAIN_ID` | `sync-datazone` | Entrada do script | ID | secret de mesmo nome |
-| `DATAZONE_DATA_SOURCE_ID` | `sync-datazone` | Entrada do script | ID | secret de mesmo nome |
 
 ### `.github/workflows/validate.yml`
 
@@ -197,88 +231,47 @@ Não usa secrets nem acessa a AWS.
 
 | Variável | O que faz | Valor |
 |---|---|---|
-| `CONFTEST` | Comando que roda o conftest em Docker | fixo, versão `v0.56.0` |
-| `matrix.stack` | Repete a validação do Terraform | `producer`, `exemplos`, `governance`, `github_oidc`, `pipeline` |
+| `matrix.stack` | Repete a validação do Terraform | `governance`, `github_oidc`, `pipeline` |
 
 ---
 
-## 7. Terraform `infra/producer`
+## 9. Script de publicação `scripts/publicar_metadados.py`
 
-Aplicado pelo pipeline.
+Roda no CodeBuild (`pipeline/origem.yml`). Os valores vêm do arquivo de `cadastrados/` pelo Terraform.
 
-A stack `infra/exemplos` é aplicada **só à mão** e usa o mesmo módulo e a mesma variável `data_bucket`, que nela é obrigatória. State: `<project>/exemplos.tfstate`.
-
-### `infra/producer/main.tf`
-
-| Variável | Padrão | O que faz | Valores aceitos | Não aceitos |
-|---|---|---|---|---|
-| `data_bucket` | `""` | Bucket dos dados. Vazio usa `glue.data_bucket` | nome de bucket | o exemplo `exemplo-datalake-000` (validado) |
-
-`local.cfg` é o `config.yaml` lido; `local.data_bucket` é o bucket que vale depois da regra acima.
-
-### Módulo `infra/modules/glue_table/main.tf`
-
-São as variáveis preenchidas em cada arquivo `infra/producer/tabela_<nome>.tf`.
-"OPA" é a checagem de `policy/tabelas.rego`, na etapa validar; "Terraform" é a checagem no apply.
-
-| Variável | Obrigatória | O que faz | Valores aceitos | Não aceitos | Quem barra |
-|---|---|---|---|---|---|
-| `source` | Sim | Módulo usado | `../modules/glue_table` | outro módulo, ou `resource "aws_glue_catalog_table"` direto | OPA |
-| `database_name` | Sim | Database da tabela | `aws_glue_catalog_database.this.name` | | |
-| `name` | Sim | Nome da tabela | começa com letra minúscula; minúsculas, números e `_` | `Vendas`, `vendas-py`, `1vendas` | Terraform |
-| `location` | Sim | Pasta dos dados no S3 | `s3://${local.data_bucket}/<pasta>/` | | |
-| `metadata.description` | Sim | Descrição da tabela | texto | vazio | OPA e Terraform |
-| `metadata.owner` | Sim | Dono dos dados | texto | vazio | OPA e Terraform |
-| `metadata.domain` | Sim | Área de negócio | texto | vazio | OPA e Terraform |
-| `metadata.classification` | Sim | Nível de sigilo | `public`, `internal`, `confidential`, `restricted` | qualquer outro, ex.: `secreta`, `Public` | OPA e Terraform |
-| `columns` | Sim | Colunas: `name`, `type`, `comment` | ao menos uma; todas com `comment` | lista vazia, `comment` vazio | OPA e Terraform |
-| `partition_keys` | Não (`[]`) | Colunas de partição, mesmo formato | todas com `comment` | `comment` vazio | OPA e Terraform |
-
-Em `type`, use tipos do Glue/Hive: `string`, `int`, `bigint`, `double`, `boolean`, `date`, `timestamp`,
-`decimal(18,2)`. O código não valida o tipo.
-
-O módulo grava os metadados como parâmetros da tabela (`data_owner`, `data_domain`, `data_classification`)
-e devolve o output `arn`. O formato é sempre Parquet.
-
----
-
-## 8. Script de sync `scripts/datazone_sync.py`
-
-| Variável de ambiente | Obrigatória | O que faz | Se faltar |
+| Variável de ambiente | Obrigatória | O que faz | Origem |
 |---|---|---|---|
-| `DATAZONE_DOMAIN_ID` | Sim | Domínio onde o run é iniciado | o script termina com erro |
-| `DATAZONE_DATA_SOURCE_ID` | Sim | Data source que será executado | o script termina com erro |
+| `ETAPA` | Sim | `validar` ou `publicar` (argumento do script) | estágio do pipeline |
+| `ORIGEM_NOME`, `ORIGEM_DIR` | Sim | Nome da origem e pasta do repositório baixado | nome do arquivo; o CodeBuild |
+| `GLUE_DATABASE` | Sim | Database lido | `glue_database` |
+| `GLUE_DATABASE_VISAO` | Não | Database das views | `glue_database_visao` |
+| `GLUE_REGIAO` | Não | Região do Glue | `glue_regiao` |
+| `TABELA_PREFIXO` | Não | Prefixo da tabela Glue | `tabela_prefixo` |
+| `PADRAO_OWNER`, `PADRAO_DOMAIN`, `PADRAO_CLASSIFICATION` | Não | Valores padrão dos metadados | `owner`, `domain`, `classification` |
+| `DATAZONE_DOMAIN_ID` | Sim | Domínio | `datazone_domain_id` |
+| `DATAZONE_PROJECT_ID` | Sim | Projeto | `datazone_project_id` |
+| `DATAZONE_DATA_SOURCE_ID` | Sim | Data source | `datazone_data_source_id` |
+| `DATAZONE_SYNC_ROLE_ARN` | Não | Role assumida na governança; vazio = a sua credencial (execução manual) | `datazone_sync_role_arn` |
+| `ESPERA_GLUE_SEGUNDOS` | Não | Espera pelas tabelas no Glue (padrão `1800`) | opcional |
 
 Do `config.yaml` ele lê `region`, `sync.timeout_seconds` e `sync.poll_seconds`.
-A credencial AWS vem do ambiente (no pipeline, da role de sync).
-
-```powershell
-$env:DATAZONE_DOMAIN_ID = "<id do domínio>"
-```
 
 ---
 
-## 9. Scripts de teste `testes/`
+## 10. Scripts de teste `testes/`
 
 ### `testes_locais.ps1` (não acessa a AWS)
 
 | Parâmetro | Padrão | O que faz | Valores |
 |---|---|---|---|
-| `-Instalar` | desligado | Cria o `.venv`, instala as ferramentas e baixa o conftest em `.tools` | presente ou ausente |
+| `-Instalar` | desligado | Cria o `.venv` e instala as ferramentas | presente ou ausente |
 | `-Python` | `.venv`, senão o do sistema | Qual Python usar | caminho do executável |
-| `-Conftest` | `.tools`, senão o do PATH, senão Docker | Qual conftest usar | caminho do executável |
 | `-PluginDir` | vazio | Providers do Terraform já baixados | caminho da pasta |
 
-### `testes_aws.ps1` (usa AWS e GitHub)
+### `testes_aws.ps1` (só leitura na AWS)
 
 | Parâmetro | Obrigatório | Padrão | O que faz | Valores |
 |---|---|---|---|---|
 | `-DomainId` | Sim | | Domínio do DataZone | ID do domínio |
-| `-Repo` | Sim, exceto com `-SemPipeline` | | Repositório do pipeline | `dono/repositorio` |
-| `-DataSourceId` | Não | | Também testa o data source | ID |
 | `-Region` | Não | `sa-east-1` | Região | código de região |
-| `-Database` | Não | `glue.database` | Database a conferir | nome |
-| `-Tabela` | Não | `vendas` | Tabela a conferir | nome |
-| `-Modos` | Não | `plan,sync,completo` | Modos do pipeline a disparar | só `plan`, `sync`, `completo` (validado). `completo` faz apply de verdade |
-| `-SemPipeline` | Não | desligado | Só consulta a AWS | presente ou ausente |
-| `-TimeoutMinutos` | Não | `20` | Espera máxima por execução | número inteiro |
+| `-Tabela` | Não | vazio | Confere também que a tabela está publicada | nome |

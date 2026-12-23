@@ -1,7 +1,10 @@
 # Como executar: passo a passo
 
 Este guia cria o fluxo do zero, em **qualquer conta AWS e repositório GitHub**. Os passos 1 a 6 são feitos
-**uma única vez** por ambiente. Depois disso, use apenas a seção [Executar o fluxo](#executar-o-fluxo).
+**uma única vez** por ambiente. Depois disso, para publicar outro database basta o passo 7.
+
+O fluxo **não cria database nem tabela**: ele lê os databases Glue que você cadastrar em `cadastrados/`. Eles
+precisam existir antes (por exemplo, criados pelo repositório de dados). Para o fluxo completo, veja o [README](../README.md).
 
 Comandos em PowerShell. Troque tudo que estiver entre `< >`.
 
@@ -22,15 +25,17 @@ cd datazone
 Remove-Item -Recurse -Force .git
 ```
 
+Remova também os arquivos de `cadastrados/` que não são seus (deixe só o `exemplo.yaml.example`).
 Secrets, variáveis e environments **não** são copiados: eles são criados nos passos 5 e 6.
 
 O que é próprio de cada ambiente:
 
 | Onde | O quê |
 |---|---|
-| `config.yaml` (versionado) | nome do projeto, região, database, tags |
+| `config.yaml` (versionado) | nome do projeto, região, tags |
+| `cadastrados/*.yaml` (versionado) | repositório, database Glue e IDs do DataZone de cada origem |
 | Variável do GitHub | `AWS_REGION` |
-| Secrets do GitHub | nomes dos buckets, ARNs das roles e da chave KMS, IDs do DataZone |
+| Secrets do GitHub | nome do bucket de state, ARNs das roles e da chave KMS, ID do domínio |
 
 Para usar outra região, mude `region` no `config.yaml`, a variável `AWS_REGION` e o `sa-east-1` dos comandos abaixo.
 
@@ -43,53 +48,34 @@ Para usar outra região, mude `region` no `config.yaml`, a variável `AWS_REGION
 | GitHub CLI (`gh auth login` feito) | criar o repositório e cadastrar secrets |
 | Bucket S3 para o state em cada conta, já criado | passos 3 e 4 |
 | Domínio e projeto do Amazon DataZone em `sa-east-1`, com a conta produtora associada. Se não tiver, [crie manualmente](CRIAR_DOMINIO_PROJETO.md) | destino da publicação |
+| Os databases Glue a publicar, já existentes | origem dos metadados |
 
 ## 1. Ajustar o `config.yaml`
 
 | Campo | O que colocar |
 |---|---|
-| `glue.database` | nome do database Glue que será criado |
-| `project` | prefixo dos nomes de roles, chave e state. Se mudar, mude antes do passo 3 |
+| `project` | prefixo dos nomes de roles, chave, pipelines e state. Se mudar, mude antes do passo 3 |
+| `region` | região dos pipelines e do domínio do DataZone |
 | `tags` | dono e centro de custo da sua equipe |
 
-O bucket dos dados **não** precisa ser editado aqui: ele é informado no secret `DATA_BUCKET` (passo 6).
-Se a conta ainda não tem os buckets, crie o do state e o dos dados:
+Se a conta ainda não tem o bucket do state, crie:
 
 ```powershell
 aws s3 mb s3://<BUCKET_STATE> --region sa-east-1
 ```
 
-```powershell
-aws s3 mb s3://<BUCKET_DADOS> --region sa-east-1
-```
+## 2. Criar o data source de cada database no DataZone
 
-## 2. Criar o data source no DataZone
+No portal do DataZone, dentro do projeto dono dos dados, para **cada database** a publicar:
 
-No portal do DataZone, dentro do projeto produtor:
-
-1. Crie um data source do tipo **AWS Glue** apontando para o database do `glue.database`.
+1. Crie um data source do tipo **AWS Glue** apontando para o database (e outro para o database das views, se houver, no mesmo data source).
 2. Ligue a **publicação automática** dos assets no catálogo. Sem ela, o run só cria itens de inventário.
-3. Confira que a role de acesso do data source consegue ler o Glue da conta produtora (e as permissões do Lake Formation, se usado).
-4. Anote o **ID do domínio** (`dzd_...`) e o **ID do data source**.
-
-**Atenção à ordem:** o DataZone só cria o data source se o database já existir, e o database é criado pelo primeiro deploy. Por isso:
-
-1. Pule este passo por enquanto e faça os passos 3 a 6, com um valor provisório (ex.: `pendente`) em `DATAZONE_DATA_SOURCE_ID`.
-2. O primeiro deploy cria o database no `apply` e **falha no sync**. Isso é esperado.
-3. Volte aqui e crie o data source.
-4. Atualize o secret com o ID real e rode no modo `sync`:
-
-```powershell
-gh secret set DATAZONE_DATA_SOURCE_ID --env datazone-sync --body "<id do data source>"
-```
-
-```powershell
-gh workflow run deploy.yml --ref main -f modo=sync
-```
+3. Confira que a role de acesso do data source consegue ler o Glue (e as permissões do Lake Formation, se usado).
+4. Anote o **ID do domínio** (`dzd-...`), o **ID do projeto** e o **ID do data source**: os dois últimos vão no arquivo de `cadastrados/`.
 
 Se o data source ficar com status `FAILED_CREATION`, apague e crie de novo: ele não se recupera sozinho.
 
-## 3. Criar a role de sync (conta de **governança**)
+## 3. Criar a role de publicação (conta de **governança**)
 
 Com a credencial da conta de governança, na pasta `infra/governance`:
 
@@ -101,9 +87,9 @@ terraform init -backend-config="bucket=<BUCKET_STATE_GOVERNANCA>" -backend-confi
 terraform apply -var="producer_account_id=<CONTA_PRODUTORA>"
 ```
 
-Anote o output `sync_role_arn`.
+Anote o output `sync_role_arn`. A role só aceita ser assumida pela role `<project>-codebuild-publicar` da conta produtora.
 
-Depois, adicione a role `<project>-datazone-sync` ao domínio e como membro **somente** do projeto dono do data source.
+Depois, adicione a role `<project>-datazone-sync` ao domínio e como membro **somente** dos projetos donos dos data sources.
 Pelo portal do DataZone ou pela AWS CLI:
 
 ```powershell
@@ -114,7 +100,7 @@ aws datazone create-user-profile --region sa-east-1 --domain-identifier <dzd-...
 aws datazone create-project-membership --region sa-east-1 --domain-identifier <dzd-...> --project-identifier <ID_PROJETO> --member userIdentifier=<sync_role_arn> --designation PROJECT_CONTRIBUTOR
 ```
 
-## 4. Criar OIDC, roles do pipeline e chave KMS (conta **produtora**)
+## 4. Criar OIDC, a role do deploy e a chave KMS (conta **produtora**)
 
 Com a credencial da conta produtora, na pasta `infra/github_oidc`:
 
@@ -123,18 +109,17 @@ terraform init -backend-config="bucket=<BUCKET_STATE>" -backend-config="key=gith
 ```
 
 ```powershell
-terraform apply -var="github_repository=<dono>/<repositorio>" -var="state_bucket=<BUCKET_STATE>" -var="datazone_sync_role_arn=<sync_role_arn do passo 3>"
+terraform apply -var="github_repository=<dono>/<repositorio>" -var="state_bucket=<BUCKET_STATE>"
 ```
 
 Opções:
 
 - A conta já tem o provedor OIDC do GitHub: acrescente `-var="create_oidc_provider=false"`.
-- Criptografar o Data Catalog com a chave: `-var="encrypt_glue_catalog=true"`. Vale para a **conta inteira** na região. A role de acesso do data source passa a precisar de `kms:Decrypt` nessa chave.
 - Repositório com *subject imutável* (veja com `gh api repos/<dono>/<repositorio>/actions/oidc/customization/sub`): acrescente `-var="github_subject_prefix=<sub_claim_prefix>"`.
 
-Anote os outputs `producer_role_arn`, `sync_role_arn` e `kms_key_arn`.
+Anote os outputs `infra_role_arn` e `kms_key_arn`. Esta stack é aplicada **à mão** de propósito: o deploy não pode alterar as próprias permissões.
 
-## 5. Criar o repositório e os environments
+## 5. Criar o repositório e o environment
 
 Na raiz do projeto:
 
@@ -147,23 +132,18 @@ git add .
 ```
 
 ```powershell
-git commit -m "pipeline terraform para datazone"
+git commit -m "publicacao de metadados no datazone"
 ```
 
-Crie o repositório **sem enviar o código ainda**, para o pipeline não rodar antes de estar configurado:
+Crie o repositório **sem enviar o código ainda**, para o deploy não rodar antes de estar configurado:
 
 ```powershell
 gh repo create <dono>/<repositorio> --private --source . --remote origin
 ```
 
-No GitHub, em **Settings → Environments → New environment**, crie:
-
-| Environment | Configuração |
-|---|---|
-| `producer-prod` | *Deployment branches*: somente `main`. *Required reviewers*: quem aprova o apply |
-| `datazone-sync` | *Deployment branches*: somente `main` |
-
-Em repositório privado, *Required reviewers* depende do plano do GitHub. Sem essa opção, o apply roda sem pedir aprovação.
+No GitHub, em **Settings → Environments → New environment**, crie `infra-prod` com *Deployment branches*: somente
+`main` e *Required reviewers*: quem aprova o deploy. Em repositório privado, *Required reviewers* depende do plano do
+GitHub; sem essa opção, o deploy roda sem pedir aprovação.
 
 ## 6. Cadastrar variáveis e secrets
 
@@ -176,54 +156,68 @@ gh secret set TFSTATE_BUCKET --body "<BUCKET_STATE>"
 ```
 
 ```powershell
-gh secret set DATA_BUCKET --body "<BUCKET_DADOS>"
+gh secret set INFRA_DEPLOY_ROLE_ARN --env infra-prod --body "<infra_role_arn do passo 4>"
 ```
 
 ```powershell
-gh secret set PRODUCER_DEPLOY_ROLE_ARN --env producer-prod --body "<producer_role_arn do passo 4>"
+gh secret set TFSTATE_KMS_KEY_ARN --env infra-prod --body "<kms_key_arn do passo 4>"
 ```
 
 ```powershell
-gh secret set TFSTATE_KMS_KEY_ARN --env producer-prod --body "<kms_key_arn do passo 4>"
+gh secret set DATAZONE_SYNC_ROLE_ARN --env infra-prod --body "<sync_role_arn do passo 3>"
 ```
 
 ```powershell
-gh secret set PRODUCER_SYNC_ROLE_ARN --env datazone-sync --body "<sync_role_arn do passo 4>"
+gh secret set DATAZONE_DOMAIN_ID --env infra-prod --body "<dzd-...>"
 ```
+
+Opcional, se já existe uma conexão CodeConnections com o GitHub (sem ela, o deploy cria uma):
 
 ```powershell
-gh secret set DATAZONE_SYNC_ROLE_ARN --env datazone-sync --body "<sync_role_arn do passo 3>"
+gh secret set CONNECTION_ARN --env infra-prod --body "<arn da conexão>"
 ```
+
+## 7. Cadastrar os databases e enviar o código
+
+Para cada database, crie `cadastrados/<origem>.yaml` a partir de `cadastrados/exemplo.yaml.example` (campos em
+[CODEPIPELINE.md](CODEPIPELINE.md#cadastrar-um-database)) e confira:
 
 ```powershell
-gh secret set DATAZONE_DOMAIN_ID --env datazone-sync --body "<dzd_...>"
+python scripts/validar_cadastrados.py
 ```
 
-```powershell
-gh secret set DATAZONE_DATA_SOURCE_ID --env datazone-sync --body "<id do data source>"
-```
-
-Agora envie o código:
+Envie o código:
 
 ```powershell
 git push -u origin main
 ```
 
-Esse primeiro push já dispara o deploy.
+O push dispara o `deploy`. Aprove o environment `infra-prod` em **Review deployments**. Ao terminar, os pipelines
+`<project>-origem-<origem>` existem.
+
+## 8. Autorizar a conexão com o GitHub
+
+A conexão nasce **pendente**. No console da AWS: **Developer Tools → Settings → Connections**, abra a conexão,
+clique em **Update pending connection** e dê acesso a este repositório e a cada repositório de origem. Depois, no
+CodePipeline, abra cada pipeline e clique em **Release change** para a primeira publicação.
 
 ---
 
 ## Executar o fluxo
 
-### Automático
+### Cadastrar ou alterar um database (cria os recursos)
 
-1. Crie uma branch e adicione ou altere uma tabela (`infra/producer/tabela_<nome>.tf`).
+1. Crie uma branch e adicione ou altere um arquivo em `cadastrados/`.
 2. Abra um Pull Request. O workflow `validate` confere tudo, sem acessar a AWS.
 3. Faça o merge na `main`. O workflow `deploy` começa sozinho.
 4. Aprove o job `apply` em **Review deployments**.
-5. Verde significa que o data source run terminou com sucesso no DataZone.
 
-O disparo automático acontece quando muda algo em `infra/producer/`, `infra/modules/` ou no `config.yaml`.
+O disparo automático acontece quando muda algo em `cadastrados/`, `infra/pipeline/`, `pipeline/` ou no `config.yaml`.
+
+### Publicar metadados (feito pelo pipeline)
+
+Em um repositório cadastrado, crie ou altere `tables/<tabela>.yaml` e faça push na branch informada. O pipeline
+`<project>-origem-<origem>` dispara sozinho. Acompanhe no console: **CodePipeline → Pipelines**.
 
 ### Manual, pelo site do GitHub
 
@@ -236,11 +230,10 @@ O disparo automático acontece quando muda algo em `infra/producer/`, `infra/mod
 
 | Modo | O que faz | Quando usar |
 |---|---|---|
-| `completo` | validar → apply → sync | reprocessar tudo |
+| `completo` | validar → apply | recriar ou atualizar os pipelines |
 | `plan` | validar → `terraform plan` (não altera nada) | ver o que mudaria |
-| `sync` | validar → sync (sem Terraform) | o apply passou, mas o sync falhou; ou você mudou algo no DataZone |
 
-O modo `plan` também pede a aprovação do `producer-prod`, porque usa a role dele.
+O modo `plan` também pede a aprovação do `infra-prod`, porque usa a role dele.
 
 ### Manual, pelo terminal
 
@@ -250,10 +243,6 @@ gh workflow run deploy.yml --ref main -f modo=completo
 
 ```powershell
 gh workflow run deploy.yml --ref main -f modo=plan
-```
-
-```powershell
-gh workflow run deploy.yml --ref main -f modo=sync
 ```
 
 Acompanhar:
@@ -280,29 +269,6 @@ gh run rerun <ID> --failed
 
 ---
 
-## Criar a tabela de exemplo (manual, para testes)
-
-A stack `infra/exemplos` tem a tabela `vendas`. **Nenhum pipeline aplica essa stack**: crie e apague à mão,
-depois do primeiro deploy (que cria o database). Na pasta `infra/exemplos`, com a credencial da conta produtora:
-
-```powershell
-terraform init -backend-config="bucket=<BUCKET_STATE>" -backend-config="key=<project>/exemplos.tfstate" -backend-config="region=sa-east-1" -backend-config="encrypt=true" -backend-config="use_lockfile=true" -backend-config="kms_key_id=<kms_key_arn do passo 4>"
-```
-
-```powershell
-terraform apply -var="data_bucket=<BUCKET_DADOS>"
-```
-
-Para a tabela aparecer no DataZone, rode o sync (`gh workflow run deploy.yml --ref main -f modo=sync`).
-
-Para apagar:
-
-```powershell
-terraform destroy -var="data_bucket=<BUCKET_DADOS>"
-```
-
----
-
 ## Testar na sua máquina (sem acessar a AWS)
 
 Na raiz do projeto:
@@ -320,6 +286,10 @@ pytest -q
 ```
 
 ```powershell
+python scripts/validar_cadastrados.py
+```
+
+```powershell
 terraform fmt -check -recursive infra
 ```
 
@@ -327,31 +297,25 @@ terraform fmt -check -recursive infra
 checkov -d infra --framework terraform
 ```
 
-Políticas de metadados (precisa do Docker rodando):
+Ou tudo de uma vez: `.\testes\testes_locais.ps1` (veja [TESTES.md](TESTES.md)).
+
+### Publicar da sua máquina, sem pipeline
+
+Com a sua própria credencial (que precisa ser membro do projeto no DataZone), para uma pasta com os arquivos `tables/`:
 
 ```powershell
-docker run --rm -v "${PWD}:/project" openpolicyagent/conftest:v0.56.0 verify --policy policy
-```
-
-```powershell
-docker run --rm -v "${PWD}:/project" openpolicyagent/conftest:v0.56.0 test --parser hcl2 --policy policy infra/producer/main.tf infra/exemplos/tabela_vendas.tf
-```
-
-### Rodar só o sync da sua máquina
-
-A role de sync aceita apenas o pipeline. Para rodar localmente, sua própria credencial precisa ser da conta de governança, ter `datazone:StartDataSourceRun` e `datazone:GetDataSourceRun` e ser membro do projeto no DataZone.
-
-```powershell
-$env:DATAZONE_DOMAIN_ID = "<dzd_...>"
-```
-
-```powershell
+$env:ORIGEM_NOME = "<origem>"
+$env:ORIGEM_DIR = "<pasta do repositório de dados>"
+$env:GLUE_DATABASE = "<database>"
+$env:DATAZONE_DOMAIN_ID = "<dzd-...>"
+$env:DATAZONE_PROJECT_ID = "<id do projeto>"
 $env:DATAZONE_DATA_SOURCE_ID = "<id do data source>"
+python scripts/publicar_metadados.py publicar
 ```
 
-```powershell
-python scripts/datazone_sync.py
-```
+Troque `publicar` por `validar` para só conferir os arquivos. Variáveis opcionais: `GLUE_DATABASE_VISAO`,
+`GLUE_REGIAO`, `TABELA_PREFIXO`, `PADRAO_OWNER`, `PADRAO_DOMAIN`, `PADRAO_CLASSIFICATION`. Detalhes em
+[CRIACAO_MANUAL.md](CRIACAO_MANUAL.md).
 
 ---
 
@@ -359,14 +323,14 @@ python scripts/datazone_sync.py
 
 | Mensagem ou sintoma | Causa provável | O que fazer |
 |---|---|---|
-| `Not authorized to perform sts:AssumeRoleWithWebIdentity` | repositório, environment ou branch diferente do configurado | confira o passo 4 (inclusive o *subject imutável*) |
-| Erro no passo `sts:AssumeRole na conta de governança` | ARN errado em um dos dois secrets de role | confira os passos 3, 4 e 6 |
-| `AccessDeniedException` no `StartDataSourceRun` | a role não é membro do projeto no DataZone | fim do passo 3 |
-| `Defina o bucket de dados` | secret `DATA_BUCKET` não cadastrado | passo 6 |
-| `metadado obrigatório ausente` | tabela sem `description`, `owner`, `domain` ou `classification` | complete o bloco `metadata` |
-| `coluna sem comment` | coluna sem descrição | adicione `comment` |
-| `nenhum asset processado` | o filtro do data source não inclui o database ou a tabela | ajuste o data source e rode no modo `sync` |
-| `tempo esgotado` | o run demorou mais que `sync.timeout_seconds` | aumente o valor no `config.yaml` (até 2100) ou rode `sync` de novo |
-| `AccessDenied` no `terraform apply` | falta uma permissão na role do pipeline | ajuste `infra/github_oidc/main.tf` e reaplique à mão |
+| `Not authorized to perform sts:AssumeRoleWithWebIdentity` | repositório, environment ou branch diferente do configurado | confira o passo 4 (inclusive o *subject imutável*) e o nome `infra-prod` |
+| `campo obrigatório ausente` ou `valor de exemplo` em `cadastrados/` | arquivo incompleto | corrija e rode `python scripts/validar_cadastrados.py` |
+| `Error acquiring the state lock` | outro deploy em andamento ou interrompido | espere ou remova o `.tflock` do state no S3 |
+| `AccessDenied` no `terraform apply` | falta uma permissão na role do deploy | ajuste `infra/github_oidc/main.tf` e reaplique à mão |
+| `AccessDeniedException` na publicação | a role de governança não é membro do projeto no DataZone | fim do passo 3 |
+| Pipeline `origem-...` não dispara | conexão pendente, repositório sem acesso, ou o push não mudou `tables/*.yaml` | passo 8 |
+| `tabelas não encontradas no Glue` | as tabelas ainda não existem | faça o deploy do repositório de dados e rode **Release change** |
+| `nenhum asset processado` | o filtro do data source não inclui o database | ajuste o data source |
+| `tempo esgotado` | o run demorou mais que `sync.timeout_seconds` | aumente o valor no `config.yaml` (até 2100) |
 | Job parado em *Waiting* | esperando aprovação | **Review deployments** |
-| Botão *Run workflow* não aparece | o `deploy.yml` ainda não está na `main` | envie o código (passo 6) |
+| Botão *Run workflow* não aparece | o `deploy.yml` ainda não está na `main` | envie o código (passo 7) |
