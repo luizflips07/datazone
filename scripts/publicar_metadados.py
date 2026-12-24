@@ -35,6 +35,7 @@ CLASSIFICATIONS = ("public", "internal", "confidential", "restricted")
 FREQUENCIES = {"tempo_real": "Tempo real", "horaria": "Horária", "diaria": "Diária", "semanal": "Semanal",
                "mensal": "Mensal", "sob_demanda": "Sob demanda"}
 PERSONAL_MARK = " (dado pessoal)"
+PERSONAL_FILTER = "sem_dado_pessoal"  # filtro de colunas criado no asset
 IDENT = re.compile(r"^[a-z_][a-z0-9_]*$")
 DYNAMO_TYPES = {"S": "string", "N": "double", "BOOL": "boolean", "JSON": "string"}
 COMMON_FORM = "AssetCommonDetailsForm"
@@ -302,6 +303,56 @@ def wait_glue_tables(glue, database: str, tables: list[Table], timeout: float, p
         sleep(poll)
 
 
+def personal_columns(table: Table) -> set:
+    """Colunas marcadas no arquivo e, no RAW, as técnicas que carregam o item inteiro."""
+    marked = {c["name"].lower() for c in table.columns if c["personal"]}
+    return marked | {name for name, text in table.technical.items() if text.endswith(PERSONAL_MARK)}
+
+
+def table_columns(glue, database: str, name: str) -> list[str]:
+    table = glue.get_table(DatabaseName=database, Name=name)["Table"]
+    columns = table["StorageDescriptor"]["Columns"] + table.get("PartitionKeys", [])
+    return [c["Name"] for c in columns]
+
+
+def apply_column_filter(client, domain: str, asset_id: str, columns: list[str], hidden: set) -> str:
+    """Cria ou atualiza o filtro que libera o asset sem as colunas pessoais.
+
+    O filtro não bloqueia nada sozinho: quem aprova a assinatura precisa escolhê-lo.
+    Um filtro existente nunca é apagado aqui, porque pode estar em uso por uma assinatura.
+    """
+    visible = [name for name in columns if name.lower() not in hidden]
+    if len(visible) == len(columns):
+        return "sem coluna pessoal"
+    if not visible:
+        raise dz.SyncError(f"asset {asset_id}: todas as colunas são pessoais, o filtro ficaria vazio")
+
+    asset = {"domainIdentifier": domain, "assetIdentifier": asset_id}
+    existing, request = None, dict(asset)
+    while existing is None:
+        page = client.list_asset_filters(**request)
+        existing = next((f["id"] for f in page.get("items", []) if f["name"] == PERSONAL_FILTER), None)
+        if not page.get("nextToken"):
+            break
+        request["nextToken"] = page["nextToken"]
+
+    configuration = {"columnConfiguration": {"includedColumnNames": visible}}
+    if existing is None:
+        result = client.create_asset_filter(**asset, name=PERSONAL_FILTER, configuration=configuration,
+                                            description="Libera a tabela sem as colunas com dado pessoal")
+        action = "criado"
+    else:
+        current = client.get_asset_filter(**asset, identifier=existing)
+        included = current["configuration"].get("columnConfiguration", {}).get("includedColumnNames", [])
+        if set(included) == set(visible) and current.get("status") != "INVALID":
+            return "sem mudança"
+        result = client.update_asset_filter(**asset, identifier=existing, configuration=configuration)
+        action = "atualizado"
+    if result.get("status") == "INVALID":
+        raise dz.SyncError(f"filtro {PERSONAL_FILTER} inválido: {result.get('errorMessage', 'sem detalhe')}")
+    return action
+
+
 def datazone_client(region: str, role_arn: str):
     """Assume a role da conta de governança. Sem role (execução manual), usa a credencial atual."""
     import boto3
@@ -362,9 +413,14 @@ def publish(tables: list[Table], origin: str) -> None:
     print(f"projeto {project}, data source {data_source}")
     summary = dz.sync(client, domain, data_source, cfg["sync"]["timeout_seconds"], cfg["sync"]["poll_seconds"])
     print(f"data source executado ({summary})")
+    filtering = cfg.get("datazone", {}).get("filtro_dado_pessoal") is True
     for name, table in (item for t in tables for item in targets(database, view_database, t)):
         asset_id = find_asset(client, domain, project, name, table.glue_table)
         print(f"{name}.{table.glue_table}: {update_asset(client, domain, asset_id, table, origin)}", flush=True)
+        if filtering:
+            hidden = personal_columns(table)
+            result = apply_column_filter(client, domain, asset_id, table_columns(glue, name, table.glue_table), hidden)
+            print(f"{name}.{table.glue_table}: filtro {PERSONAL_FILTER} {result}", flush=True)
 
 
 def main(argv: list[str] | None = None) -> int:

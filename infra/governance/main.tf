@@ -70,6 +70,8 @@ data "aws_iam_policy_document" "sync" {
       "datazone:ListProjects", "datazone:ListDataSources", "datazone:GetDataSource",
       "datazone:Search", "datazone:GetAsset", "datazone:CreateAssetRevision",
       "datazone:CreateListingChangeSet", "datazone:GetListing",
+      "datazone:ListAssetFilters", "datazone:GetAssetFilter",
+      "datazone:CreateAssetFilter", "datazone:UpdateAssetFilter",
     ]
     resources = ["*"]
   }

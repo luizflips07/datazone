@@ -32,6 +32,7 @@ Arquivo na raiz, versionado no Git. **Não coloque aqui** contas, ARNs ou nomes 
 | `project` | Prefixo das roles, do alias KMS, dos pipelines e do caminho do state | Letras, números, `-` e `_`, **sem aspas**. Até 50 caracteres (limite do nome de role) | Espaços, acentos, pontos, valor entre aspas (o `deploy.yml` não lê) | `deploy.yml`, `github_oidc`, `governance`, `pipeline` |
 | `environment` | Informativo | Texto livre, ex.: `dev`, `prod` | | |
 | `region` | Região de todos os recursos | Código de região AWS, ex.: `us-east-1`. Deve ser **igual** à variável `AWS_REGION` do GitHub | Nome por extenso (`São Paulo`) | Terraform e scripts |
+| `datazone.filtro_dado_pessoal` | Cria o filtro `sem_dado_pessoal` nos assets com coluna pessoal (ver [CODEPIPELINE.md](CODEPIPELINE.md)) | `true` ou `false` (padrão) | Texto, `"true"` entre aspas | script de publicação |
 | `sync.timeout_seconds` | Tempo máximo esperando o data source run do DataZone | Número inteiro positivo, até `2100` (o job é cortado em 40 minutos) | Texto | script de publicação |
 | `sync.poll_seconds` | Intervalo entre as consultas de andamento | Número positivo, menor que o timeout | Texto, negativo | script de publicação |
 | `github_oidc.infra_role_arn` | Role que o deploy assume | ARN `arn:aws:iam::<conta>:role/gha-<project>-infra`, saída `infra_role_arn` de `infra/github_oidc`. Vazio faz o deploy falhar logo no início | `deploy.yml` |

@@ -119,6 +119,18 @@ Com `glue_database_visao`, os metadados vão para **dois assets**: a tabela e a 
 Na tabela RAW do `extract_dynamodb2`, as colunas do Glue são as do envelope CDC, e não as do arquivo. Por isso
 as colunas do arquivo aparecem no *README* do asset.
 
+### Filtro de colunas com dado pessoal (desligado por padrão)
+
+Com `datazone.filtro_dado_pessoal: true` no `config.yaml`, a publicação cria ou atualiza o filtro
+`sem_dado_pessoal` em cada asset com coluna pessoal. Na RAW, ele esconde também `newimage`, `oldimage` e,
+se a chave for pessoal, `keys`.
+
+- **O filtro não bloqueia nada sozinho.** Ao aprovar uma assinatura no portal, escolha o filtro.
+- **Só vale para acesso concedido pelo DataZone.** Quem tem permissão direta no S3 ou no IAM vê tudo.
+- **Exige Lake Formation.** A tabela precisa ser gerenciada por ele e sem `IAMAllowedPrincipals`.
+- **Nada é apagado.** Se as colunas deixarem de ser pessoais, remova o filtro à mão.
+- **Ainda não testado na AWS**, em especial em views do Athena e em colunas de partição.
+
 Para criar e publicar tudo sem pipeline, veja [CRIACAO_MANUAL.md](CRIACAO_MANUAL.md).
 
 ## Como instalar

@@ -275,3 +275,55 @@ def test_without_a_sync_role_uses_the_current_credentials(monkeypatch):
     monkeypatch.setattr(boto3, "client", lambda service, **kwargs: calls.append((service, sorted(kwargs))))
     pm.datazone_client("sa-east-1", "")
     assert calls == [("datazone", ["config", "region_name"])]
+
+
+def _filter(columns, **changes):
+    return {"id": "f1", "name": pm.PERSONAL_FILTER, "assetId": "asset1", "domainId": DOMAIN,
+            "configuration": {"columnConfiguration": {"includedColumnNames": columns}}, "status": "VALID"} | changes
+
+
+def test_raw_hides_the_envelope_columns_that_carry_personal_data():
+    table = _table(columns=[{"name": "id", "type": "string", "personal_data": True}], keys=["id"])
+    raw = pm.targets("raw", "trusted", table)[0][1]
+    assert pm.personal_columns(raw) == {"id", "newimage", "oldimage", "keys"}
+
+
+def test_creates_the_filter_without_the_personal_columns():
+    client, stub = _client()
+    asset = {"domainIdentifier": DOMAIN, "assetIdentifier": "asset1"}
+    stub.add_response("list_asset_filters", {"items": []}, asset)
+    stub.add_response("create_asset_filter", _filter(["total"]), asset | {
+        "name": pm.PERSONAL_FILTER, "description": ANY,
+        "configuration": {"columnConfiguration": {"includedColumnNames": ["total"]}}})
+    with stub:
+        assert pm.apply_column_filter(client, DOMAIN, "asset1", ["Email", "total"], {"email"}) == "criado"
+        stub.assert_no_pending_responses()
+
+
+@pytest.mark.parametrize("current,expected", [(["total"], "sem mudança"), (["total", "email"], "atualizado")])
+def test_keeps_or_updates_an_existing_filter(current, expected):
+    client, stub = _client()
+    listed = {k: v for k, v in _filter(current).items() if k != "configuration"}
+    stub.add_response("list_asset_filters", {"items": [listed]})
+    stub.add_response("get_asset_filter", _filter(current))
+    if expected == "atualizado":
+        stub.add_response("update_asset_filter", _filter(["total"]))
+    with stub:
+        assert pm.apply_column_filter(client, DOMAIN, "asset1", ["email", "total"], {"email"}) == expected
+        stub.assert_no_pending_responses()
+
+
+def test_invalid_filter_is_an_error():
+    client, stub = _client()
+    stub.add_response("list_asset_filters", {"items": []})
+    stub.add_response("create_asset_filter", _filter(["total"], status="INVALID", errorMessage="sem Lake Formation"))
+    with stub, pytest.raises(pm.dz.SyncError, match="sem Lake Formation"):
+        pm.apply_column_filter(client, DOMAIN, "asset1", ["email", "total"], {"email"})
+
+
+def test_no_filter_without_personal_columns_and_never_an_empty_one():
+    client, stub = _client()
+    with stub:  # nenhuma chamada esperada
+        assert pm.apply_column_filter(client, DOMAIN, "asset1", ["total"], set()) == "sem coluna pessoal"
+        with pytest.raises(pm.dz.SyncError, match="vazio"):
+            pm.apply_column_filter(client, DOMAIN, "asset1", ["email"], {"email"})

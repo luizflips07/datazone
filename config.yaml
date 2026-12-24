@@ -8,6 +8,9 @@ region: us-east-1
 # Catálogo criado pelo deploy (scripts/provisionar_catalogo.py): o domínio tem o nome de "project"
 datazone:
   project: produtor  # projeto do DataZone que recebe os data sources
+  # true: cada asset com coluna pessoal ganha o filtro "sem_dado_pessoal". Exige a tabela gerenciada
+  # pelo Lake Formation (docs/CODEPIPELINE.md)
+  filtro_dado_pessoal: false
 
 sync:
   timeout_seconds: 900  # tempo máximo esperando o data source run
