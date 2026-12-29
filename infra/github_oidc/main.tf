@@ -30,7 +30,8 @@ variable "github_subject_prefix" {
 
 variable "state_bucket" {
   type        = string
-  description = "Bucket do state do Terraform, já existente (o mesmo de TFSTATE_BUCKET)"
+  default     = ""
+  description = "Bucket do state, já existente. Vazio = buckets.state do config.yaml ou o nome padrão"
 }
 
 locals {
@@ -42,9 +43,12 @@ locals {
   arn       = "arn:${local.partition}"
   # mesmas keys do deploy.yml: o pipeline e a role de sincronização (governança)
   state_keys = ["${local.project}/pipeline.tfstate", "${local.project}/governance.tfstate"]
-  # prefixo do bucket de artefatos criado por infra/pipeline
-  bucket_prefix = "${substr(local.project, 0, 20)}-artifacts-"
-  subject       = var.github_subject_prefix != "" ? var.github_subject_prefix : "repo:${var.github_repository}"
+  # nomes dos buckets: mesmo cálculo de scripts/buckets.py
+  bucket_config    = { for use in ["state", "artifacts", "data"] : use => try(trimspace(local.cfg.buckets[use]), "") }
+  state_bucket     = coalesce(var.state_bucket, local.bucket_config.state, "${substr(local.project, 0, 20)}-state-${local.account}-${local.region}")
+  artifacts_bucket = coalesce(local.bucket_config.artifacts, "${substr(local.project, 0, 20)}-artifacts-${local.account}-${local.region}")
+  data_bucket      = coalesce(local.bucket_config.data, "${local.project}-data-${local.account}-${local.region}")
+  subject          = var.github_subject_prefix != "" ? var.github_subject_prefix : "repo:${var.github_repository}"
 
   # O provedor OIDC é um só por conta. Se já existe e é de outro projeto, usa o existente; se não existe ou foi criado
   # por este projeto (tag project), este código o cria e continua gerenciando.
@@ -154,17 +158,23 @@ data "aws_iam_policy_document" "infra" {
   statement {
     sid       = "StateList"
     actions   = ["s3:ListBucket", "s3:GetBucketLocation"]
-    resources = ["${local.arn}:s3:::${var.state_bucket}"]
+    resources = ["${local.arn}:s3:::${local.state_bucket}"]
+  }
+  # o deploy cria o bucket do state se ele não existir (sem permissão de apagar)
+  statement {
+    sid       = "StateBucketCreate"
+    actions   = ["s3:CreateBucket", "s3:PutBucketPublicAccessBlock", "s3:PutEncryptionConfiguration", "s3:PutBucketVersioning"]
+    resources = ["${local.arn}:s3:::${local.state_bucket}"]
   }
   statement {
     sid       = "StateObject"
     actions   = ["s3:GetObject", "s3:PutObject"]
-    resources = [for k in local.state_keys : "${local.arn}:s3:::${var.state_bucket}/${k}"]
+    resources = [for k in local.state_keys : "${local.arn}:s3:::${local.state_bucket}/${k}"]
   }
   statement {
     sid       = "StateLock"
     actions   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
-    resources = [for k in local.state_keys : "${local.arn}:s3:::${var.state_bucket}/${k}.tflock"]
+    resources = [for k in local.state_keys : "${local.arn}:s3:::${local.state_bucket}/${k}.tflock"]
   }
   statement {
     sid       = "StateKey"
@@ -269,7 +279,7 @@ data "aws_iam_policy_document" "infra" {
       "s3:CreateBucket", "s3:HeadBucket", "s3:ListBucket", "s3:GetBucketLocation", "s3:PutBucketPublicAccessBlock",
       "s3:PutEncryptionConfiguration", "s3:PutBucketVersioning", "s3:GetBucketVersioning",
     ]
-    resources = ["${local.arn}:s3:::${local.project}-data-*"]
+    resources = ["${local.arn}:s3:::${local.data_bucket}"]
   }
 
   statement {
@@ -287,7 +297,7 @@ data "aws_iam_policy_document" "infra" {
   statement {
     sid       = "ArtifactBuckets"
     actions   = ["s3:*"]
-    resources = ["${local.arn}:s3:::${local.bucket_prefix}*", "${local.arn}:s3:::${local.bucket_prefix}*/*"]
+    resources = ["${local.arn}:s3:::${local.artifacts_bucket}", "${local.arn}:s3:::${local.artifacts_bucket}/*"]
   }
 
   statement {

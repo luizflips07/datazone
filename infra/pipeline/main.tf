@@ -19,6 +19,11 @@ locals {
   arn     = "arn:${data.aws_partition.current.partition}"
   logs    = "/aws/codebuild/${local.project}"
 
+  # bucket de artefatos: criado por scripts/buckets.py se não existir (mesmo cálculo de nome)
+  artifacts_config     = try(trimspace(local.cfg.buckets.artifacts), "")
+  artifacts_bucket     = local.artifacts_config != "" ? local.artifacts_config : "${substr(local.project, 0, 20)}-artifacts-${local.account}-${local.region}"
+  artifacts_bucket_arn = "${local.arn}:s3:::${local.artifacts_bucket}"
+
   # DataZone existente: datazone.domain_id preenchido no config.yaml. Senão, os IDs vêm do SSM,
   # gravados por scripts/provisionar_catalogo.py (rodado pelo deploy antes deste Terraform)
   domain_id_config    = try(trimspace(local.cfg.datazone.domain_id), "")
@@ -159,58 +164,6 @@ resource "aws_kms_alias" "pipeline" {
   target_key_id = aws_kms_key.pipeline.key_id
 }
 
-resource "aws_s3_bucket" "artifacts" {
-  #checkov:skip=CKV_AWS_18:bucket só de artefatos temporários, sem log de acesso
-  #checkov:skip=CKV_AWS_144:artefatos são recriados a cada execução, sem replicação
-  #checkov:skip=CKV2_AWS_62:não há consumidor de eventos deste bucket
-  bucket_prefix = "${substr(local.project, 0, 20)}-artifacts-"
-  force_destroy = true
-}
-
-resource "aws_s3_bucket_public_access_block" "artifacts" {
-  bucket                  = aws_s3_bucket.artifacts.id
-  block_public_acls       = true
-  block_public_policy     = true
-  ignore_public_acls      = true
-  restrict_public_buckets = true
-}
-
-resource "aws_s3_bucket_server_side_encryption_configuration" "artifacts" {
-  bucket = aws_s3_bucket.artifacts.id
-  rule {
-    apply_server_side_encryption_by_default {
-      sse_algorithm     = "aws:kms"
-      kms_master_key_id = aws_kms_key.pipeline.arn
-    }
-    bucket_key_enabled = true
-  }
-}
-
-resource "aws_s3_bucket_versioning" "artifacts" {
-  bucket = aws_s3_bucket.artifacts.id
-  versioning_configuration {
-    status = "Enabled"
-  }
-}
-
-resource "aws_s3_bucket_lifecycle_configuration" "artifacts" {
-  bucket = aws_s3_bucket.artifacts.id
-  rule {
-    id     = "expirar"
-    status = "Enabled"
-    filter {}
-    expiration {
-      days = 30
-    }
-    noncurrent_version_expiration {
-      noncurrent_days = 7
-    }
-    abort_incomplete_multipart_upload {
-      days_after_initiation = 7
-    }
-  }
-}
-
 # ---------- Role do CodeBuild: só lê o Glue e assume a role da governança ----------
 data "aws_iam_policy_document" "codebuild_trust" {
   statement {
@@ -244,7 +197,7 @@ data "aws_iam_policy_document" "codebuild_base" {
   statement {
     sid       = "Artifacts"
     actions   = ["s3:GetObject", "s3:GetObjectVersion", "s3:PutObject"]
-    resources = ["${aws_s3_bucket.artifacts.arn}/*"]
+    resources = ["${local.artifacts_bucket_arn}/*"]
   }
   statement {
     sid       = "ArtifactsKey"
@@ -347,12 +300,12 @@ data "aws_iam_policy_document" "pipeline" {
   statement {
     sid       = "Artifacts"
     actions   = ["s3:GetObject", "s3:GetObjectVersion", "s3:PutObject"]
-    resources = ["${aws_s3_bucket.artifacts.arn}/*"]
+    resources = ["${local.artifacts_bucket_arn}/*"]
   }
   statement {
     sid       = "ArtifactsBucket"
     actions   = ["s3:GetBucketVersioning", "s3:GetBucketLocation"]
-    resources = [aws_s3_bucket.artifacts.arn]
+    resources = [local.artifacts_bucket_arn]
   }
   statement {
     sid       = "ArtifactsKey"
@@ -389,7 +342,7 @@ resource "aws_codepipeline" "publicar" {
   execution_mode = "QUEUED"
 
   artifact_store {
-    location = aws_s3_bucket.artifacts.id
+    location = local.artifacts_bucket
     type     = "S3"
     encryption_key {
       id   = aws_kms_key.pipeline.arn

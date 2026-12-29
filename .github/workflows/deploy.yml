@@ -10,7 +10,7 @@ name: deploy
 on:
   push:
     branches: [main]
-    paths: ["cadastrados/**", "infra/pipeline/**", "infra/governance/**", "pipeline/**", "scripts/provisionar_catalogo.py", "config.yaml"]
+    paths: ["cadastrados/**", "infra/pipeline/**", "infra/governance/**", "pipeline/**", "scripts/provisionar_catalogo.py", "scripts/buckets.py", "config.yaml"]
   workflow_dispatch:
     inputs:
       modo:
@@ -68,6 +68,14 @@ jobs:
           aws-region: ${{ vars.AWS_REGION }}
       - uses: hashicorp/setup-terraform@v3
         with: { terraform_version: "1.11.4", terraform_wrapper: false }
+      - name: Buckets (cria os de state e artefatos que não existirem)
+        id: buckets
+        working-directory: .
+        env:
+          STATE_BUCKET: ${{ secrets.TFSTATE_BUCKET }}
+        run: |
+          pip install --quiet boto3 pyyaml
+          python scripts/buckets.py ${{ inputs.modo == 'plan' && '--apenas-nomes' || '' }}
       - name: Governança (role de sincronização, mesma conta)
         working-directory: infra/governance
         env:
@@ -76,7 +84,7 @@ jobs:
           PROJECT=$(sed -n 's/^project:[[:space:]]*\([A-Za-z0-9_-]*\).*/\1/p' ../../config.yaml)
           ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
           terraform init \
-            -backend-config="bucket=${{ secrets.TFSTATE_BUCKET }}" \
+            -backend-config="bucket=${{ steps.buckets.outputs.state }}" \
             -backend-config="key=$PROJECT/governance.tfstate" \
             -backend-config="region=${{ vars.AWS_REGION }}" \
             -backend-config="use_lockfile=true" \
@@ -98,7 +106,7 @@ jobs:
         run: |
           PROJECT=$(sed -n 's/^project:[[:space:]]*\([A-Za-z0-9_-]*\).*/\1/p' ../../config.yaml)
           terraform init \
-            -backend-config="bucket=${{ secrets.TFSTATE_BUCKET }}" \
+            -backend-config="bucket=${{ steps.buckets.outputs.state }}" \
             -backend-config="key=$PROJECT/pipeline.tfstate" \
             -backend-config="region=${{ vars.AWS_REGION }}" \
             -backend-config="use_lockfile=true" \

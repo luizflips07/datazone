@@ -35,6 +35,9 @@ Arquivo na raiz, versionado no Git. **Não coloque aqui** contas, ARNs ou nomes 
 | `datazone.domain_id` | Publica num DataZone que já existe; o deploy não cria nada nele | ID `dzd-...`; vazio (padrão) = o deploy cria o catálogo | Domínio de outra conta ou região | `provisionar_catalogo.py`, `pipeline` |
 | `datazone.project_id` | Projeto do DataZone existente | ID do projeto ou vazio (descoberto pelo database) | Preenchido sem `domain_id` | `pipeline` |
 | `datazone.filtro_dado_pessoal` | Cria o filtro `without_personal_data` nos assets com coluna pessoal (ver [CODEPIPELINE.md](CODEPIPELINE.md)) | `true` ou `false` (padrão) | Texto, `"true"` entre aspas | script de publicação |
+| `buckets.state` | Bucket do state. Existe: usado como está; não existe: criado | Nome de bucket; vazio = secret `TFSTATE_BUCKET` ou `<project>-state-<conta>-<região>` | De outra conta ou região | `buckets.py`, `deploy.yml`, `github_oidc` |
+| `buckets.artifacts` | Bucket de artefatos do CodePipeline, mesma regra | Vazio = `<project>-artifacts-<conta>-<região>`. Um bucket existente precisa ter versionamento | De outra conta ou região | `buckets.py`, `pipeline`, `github_oidc` |
+| `buckets.data` | Bucket do data lake do ambiente DataZone, mesma regra | Vazio = `<project>-data-<conta>-<região>` | De outra conta ou região | `provisionar_catalogo.py`, `github_oidc` |
 | `sync.timeout_seconds` | Tempo máximo esperando o data source run do DataZone | Número inteiro positivo, até `2100` (o job é cortado em 40 minutos) | Texto | script de publicação |
 | `sync.poll_seconds` | Intervalo entre as consultas de andamento | Número positivo, menor que o timeout | Texto, negativo | script de publicação |
 | `github_oidc.infra_role_arn` | Role que o deploy assume | ARN `arn:aws:iam::<conta>:role/gha-<project>-infra`, saída `infra_role_arn` de `infra/github_oidc`. Vazio faz o deploy falhar logo no início | `deploy.yml` |
@@ -118,7 +121,7 @@ Arquivo: `infra/github_oidc/main.tf`. Aplicado à mão, uma vez, na conta **prod
 |---|---|---|---|---|---|
 | `github_repository` | Sim | | Repositório autorizado a usar a role | `dono/repositorio` (validado) | Curinga `*`, URL completa |
 | `github_subject_prefix` | Não | `""` | Para repositório com *subject imutável* | vazio ou `repo:<dono>@<id>/<repo>@<id>` (validado) | Curinga `*`, IDs não numéricos |
-| `state_bucket` | Sim | | Bucket do state, já existente | Nome do bucket; o mesmo do secret `TFSTATE_BUCKET` | `s3://...`, ARN |
+| `state_bucket` | Não | do `config.yaml` | Bucket do state, já existente | Nome do bucket; o mesmo do secret `TFSTATE_BUCKET` | `s3://...`, ARN |
 
 ### Calculadas (`locals`)
 
@@ -128,7 +131,7 @@ Arquivo: `infra/github_oidc/main.tf`. Aplicado à mão, uma vez, na conta **prod
 | `account`, `partition` | descobertos pela credencial em uso |
 | `arn` | pedaço usado para montar os ARNs |
 | `state_key` | `<project>/pipeline.tfstate`, o único objeto do state que a role pode escrever |
-| `bucket_prefix` | prefixo do bucket de artefatos que a role pode gerenciar |
+| `state_bucket`, `artifacts_bucket`, `data_bucket` | nomes dos buckets que a role pode acessar |
 | `subject` | `github_subject_prefix`, ou `repo:<github_repository>` |
 | `oidc_existing`, `create_provider` | resultado da consulta `scripts/oidc_provider.py`: se o provedor já existe e se foi criado por este projeto (tag `project`). Existe de outro projeto: usa o existente; não existe ou é deste projeto: cria e gerencia |
 | `provider_arn` | ARN do provedor OIDC (criado ou existente) |
@@ -167,7 +170,7 @@ Tudo fica no nível do **repositório**. O environment `infra-prod` guarda só a
 | Ordem | Nome | Tipo | Onde fica | O que é | Valor aceito | De onde vem |
 |---|---|---|---|---|---|---|
 | 1 | `AWS_REGION` | variável | repositório | Região do deploy | ex.: `us-east-1`, igual a `region` | `config.yaml` |
-| 2 | `TFSTATE_BUCKET` | secret | repositório | Bucket do state | nome, sem `s3://` | você criou |
+| 2 | `TFSTATE_BUCKET` | secret (opcional) | repositório | Bucket do state, se `buckets.state` estiver vazio | nome, sem `s3://` | você criou |
 | 3 | `CONNECTION_ARN` | secret (opcional) | repositório | Conexão com o GitHub já existente | ARN de conexão. Vazio = o deploy cria uma | console AWS |
 | 4 | `DATAZONE_DONOS` | variável (opcional) | repositório | Pessoas que viram donas do projeto no DataZone e podem aprovar assinaturas | Nomes de usuário IAM ou ARNs de usuário/role, separados por vírgula. Vazio = ninguém. Retirar um nome não remove o acesso | console IAM |
 

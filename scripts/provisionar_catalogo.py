@@ -20,6 +20,10 @@ from pathlib import Path
 
 import yaml
 
+sys.path.insert(0, str(Path(__file__).parent))
+
+import buckets  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[1]
 DOMAIN_POLICY = "arn:aws:iam::aws:policy/service-role/AmazonDataZoneDomainExecutionRolePolicy"
 PROVISIONING_POLICY = "arn:aws:iam::aws:policy/AmazonDataZoneRedshiftGlueProvisioningPolicy"
@@ -78,24 +82,6 @@ def ensure_domain(dz, name: str, execution_role: str, timeout: float = 900, poll
     domain = found[0]["id"] if found else dz.create_domain(name=name, domainExecutionRole=execution_role)["id"]
     wait_for(lambda: dz.get_domain(identifier=domain), lambda s: s == "AVAILABLE", f"domínio {name}", timeout, poll, sleep)
     return domain
-
-
-def ensure_bucket(s3, name: str, region: str) -> None:
-    from botocore.exceptions import ClientError
-
-    try:
-        s3.head_bucket(Bucket=name)
-        return
-    except ClientError as exc:
-        if code(exc) not in ("404", "NoSuchBucket", "NotFound"):
-            raise
-    args = {} if region == "us-east-1" else {"CreateBucketConfiguration": {"LocationConstraint": region}}
-    s3.create_bucket(Bucket=name, **args)
-    s3.put_public_access_block(Bucket=name, PublicAccessBlockConfiguration={
-        "BlockPublicAcls": True, "IgnorePublicAcls": True, "BlockPublicPolicy": True, "RestrictPublicBuckets": True})
-    s3.put_bucket_encryption(Bucket=name, ServerSideEncryptionConfiguration={"Rules": [
-        {"ApplyServerSideEncryptionByDefault": {"SSEAlgorithm": "AES256"}}]})
-    s3.put_bucket_versioning(Bucket=name, VersioningConfiguration={"Status": "Enabled"})
 
 
 def ensure_blueprint(dz, domain: str, region: str, setup) -> tuple[str, str]:
@@ -248,8 +234,8 @@ def provision(clients: dict, cfg: dict, cadastrados: dict[str, dict], account: s
     domain = ensure_domain(dz, project, domain_role)
 
     def setup() -> tuple[str, str, str]:
-        bucket = f"{project}-data-{account}-{region}"
-        ensure_bucket(clients["s3"], bucket, region)
+        bucket = buckets.names(cfg, account)["data"]
+        buckets.ensure_bucket(clients["s3"], bucket, region, account)
         return ensure_role(iam, f"{project}-glue-access", trust(account, False), ACCESS_POLICY), prov_role, bucket
 
     blueprint, access_role = ensure_blueprint(dz, domain, region, setup)
@@ -304,7 +290,7 @@ def main() -> int:
     try:
         owners = tuple(o.strip() for o in os.environ.get("DATAZONE_DONOS", "").split(",") if o.strip())
         result = provision(clients, cfg, origens(ROOT / "cadastrados"), identity["Account"], partition, owners)
-    except ProvisionError as exc:
+    except (ProvisionError, buckets.BucketError) as exc:
         print(f"ERRO: {exc}")
         return 1
     print(f"domínio {result['domain']}, projeto {result['project']}, ambiente {result['environment']}, "

@@ -16,6 +16,13 @@ datazone:
   # pelo Lake Formation (docs/CODEPIPELINE.md)
   filtro_dado_pessoal: false
 
+# Buckets: se existir na conta, é usado como está; se não existir, é criado (scripts/buckets.py).
+# Vazio = <project>-<uso>-<conta>-<região>. Depois de mudar um nome, reaplique infra/github_oidc.
+buckets:
+  state: ""        # state do Terraform; vazio = secret TFSTATE_BUCKET, se existir
+  artifacts: ""    # artefatos do CodePipeline
+  data: ""         # data lake do ambiente do DataZone
+
 sync:
   timeout_seconds: 900  # tempo máximo esperando o data source run
   poll_seconds: 15

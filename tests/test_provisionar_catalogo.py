@@ -44,7 +44,7 @@ class FakeS3:
     def __init__(self):
         self.buckets = set()
 
-    def head_bucket(self, Bucket):
+    def head_bucket(self, Bucket, **kw):
         if Bucket not in self.buckets:
             raise err("404")
 

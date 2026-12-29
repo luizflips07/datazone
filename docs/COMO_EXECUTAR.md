@@ -59,7 +59,8 @@ Para usar outra região, mude `region` no `config.yaml`, a variável `AWS_REGION
 | `datazone.project` | nome do projeto do DataZone que o deploy cria |
 | `tags` | dono e centro de custo da sua equipe |
 
-Se a conta ainda não tem o bucket do state, crie:
+Os nomes dos buckets ficam em `buckets` no `config.yaml`. O que já existe é usado como está; o que falta é criado.
+O do state precisa existir antes do passo 4: rode `python scripts/buckets.py state`, ou crie à mão:
 
 ```powershell
 aws s3 mb s3://<BUCKET_STATE> --region us-east-1
@@ -94,6 +95,9 @@ terraform init -backend-config="bucket=<BUCKET_STATE>" -backend-config="key=gith
 ```powershell
 terraform apply -var="github_repository=<dono>/<repositorio>" -var="state_bucket=<BUCKET_STATE>"
 ```
+
+`state_bucket` pode ser omitido: vale o `buckets.state` do `config.yaml` ou o nome padrão. Se mudar o nome de um
+bucket, reaplique esta stack, porque a role só acessa os nomes configurados.
 
 Opções:
 
