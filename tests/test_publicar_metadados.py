@@ -327,3 +327,18 @@ def test_no_filter_without_personal_columns_and_never_an_empty_one():
         assert pm.apply_column_filter(client, DOMAIN, "asset1", ["total"], set()) == "sem coluna pessoal"
         with pytest.raises(pm.dz.SyncError, match="vazio"):
             pm.apply_column_filter(client, DOMAIN, "asset1", ["email"], {"email"})
+
+
+@pytest.mark.parametrize("columns,expected", [
+    (["eventname", "keys", "NewImage", "oldimage"], {"id", "newimage", "oldimage", "keys"}),
+    (["id", "keys", "total"], {"id"}),  # tabela comum: uma coluna "keys" não é o envelope
+])
+def test_raw_without_a_view_is_recognised_by_its_columns(columns, expected):
+    table = _table(columns=[{"name": "id", "type": "string", "personal_data": True}], keys=["id"])
+    assert pm.personal_columns(table, columns) == expected
+
+
+def test_raw_without_personal_data_hides_nothing():
+    table = _table(columns=[{"name": "id", "type": "string", "personal_data": False}], keys=["id"])
+    assert pm.personal_columns(table, ["keys", "newimage", "oldimage"]) == set()
+

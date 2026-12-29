@@ -303,10 +303,16 @@ def wait_glue_tables(glue, database: str, tables: list[Table], timeout: float, p
         sleep(poll)
 
 
-def personal_columns(table: Table) -> set:
-    """Colunas marcadas no arquivo e, no RAW, as técnicas que carregam o item inteiro."""
+def personal_columns(table: Table, columns: list[str] = ()) -> set:
+    """Colunas marcadas no arquivo e, no RAW, as técnicas que carregam o item inteiro.
+
+    Sem glue_database_visao, o RAW é reconhecido pelas colunas da própria tabela (newimage/oldimage).
+    """
     marked = {c["name"].lower() for c in table.columns if c["personal"]}
-    return marked | {name for name, text in table.technical.items() if text.endswith(PERSONAL_MARK)}
+    technical = table.technical
+    if not technical and {"newimage", "oldimage"} & {name.lower() for name in columns}:
+        technical = raw_columns(table)
+    return marked | {name for name, text in technical.items() if text.endswith(PERSONAL_MARK)}
 
 
 def table_columns(glue, database: str, name: str) -> list[str]:
@@ -418,8 +424,8 @@ def publish(tables: list[Table], origin: str) -> None:
         asset_id = find_asset(client, domain, project, name, table.glue_table)
         print(f"{name}.{table.glue_table}: {update_asset(client, domain, asset_id, table, origin)}", flush=True)
         if filtering:
-            hidden = personal_columns(table)
-            result = apply_column_filter(client, domain, asset_id, table_columns(glue, name, table.glue_table), hidden)
+            columns = table_columns(glue, name, table.glue_table)
+            result = apply_column_filter(client, domain, asset_id, columns, personal_columns(table, columns))
             print(f"{name}.{table.glue_table}: filtro {PERSONAL_FILTER} {result}", flush=True)
 
 

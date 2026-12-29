@@ -125,6 +125,7 @@ Com `datazone.filtro_dado_pessoal: true` no `config.yaml`, a publicação cria o
 `without_personal_data` em cada asset com coluna pessoal. Na RAW, ele esconde também `newimage`, `oldimage` e,
 se a chave for pessoal, `keys`.
 
+- **Vale sem `glue_database_visao`.** A tabela com `newimage` ou `oldimage` é tratada como RAW.
 - **O filtro não bloqueia nada sozinho.** Ao aprovar uma assinatura no portal, escolha o filtro.
 - **Quem aprova precisa ser dono do projeto.** Informe os usuários IAM na variável `DATAZONE_DONOS` do GitHub
   e rode o deploy.
