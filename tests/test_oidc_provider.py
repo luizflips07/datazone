@@ -42,3 +42,8 @@ def test_provider_without_tags_is_not_managed():
 def test_provider_created_by_this_project_stays_managed():
     tags = [{"Key": "project", "Value": "proj"}, {"Key": "managed-by", "Value": "terraform"}]
     assert op.find(iam_with([ARN], tags), "proj", URL) == {"exists": "true", "managed": "true", "arn": ARN}
+
+
+def test_provider_created_under_the_previous_project_name_stays_managed():
+    tags = [{"Key": "project", "Value": "catalogo-dados"}, {"Key": "managed-by", "Value": "terraform"}]
+    assert op.find(iam_with([ARN], tags), "data-catalog", URL)["managed"] == "true"

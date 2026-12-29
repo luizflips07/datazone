@@ -19,9 +19,12 @@ locals {
   arn     = "arn:${data.aws_partition.current.partition}"
   logs    = "/aws/codebuild/${local.project}"
 
-  # IDs gravados no SSM por scripts/provisionar_catalogo.py (rodado pelo deploy antes deste Terraform)
-  datazone_domain_id  = data.aws_ssm_parameter.domain_id.value
-  datazone_project_id = data.aws_ssm_parameter.project_id.value
+  # DataZone existente: datazone.domain_id preenchido no config.yaml. Senão, os IDs vêm do SSM,
+  # gravados por scripts/provisionar_catalogo.py (rodado pelo deploy antes deste Terraform)
+  domain_id_config    = try(trimspace(local.cfg.datazone.domain_id), "")
+  datazone_existente  = local.domain_id_config != ""
+  datazone_domain_id  = local.datazone_existente ? local.domain_id_config : data.aws_ssm_parameter.domain_id[0].value
+  datazone_project_id = local.datazone_existente ? try(trimspace(local.cfg.datazone.project_id), "") : data.aws_ssm_parameter.project_id[0].value
   # role criada por infra/governance, na mesma conta
   datazone_sync_role_arn = "${local.arn}:iam::${local.account}:role/${local.project}-datazone-sync"
 
@@ -52,15 +55,15 @@ locals {
   }
 
   # data source de cada origem, gravado no SSM pelo provisionamento (arquivo com datazone_data_source_id tem prioridade)
-  data_sources = { for name, o in local.origens : name => o.datazone_data_source_id != "" ? o.datazone_data_source_id : (o.datazone_project != "" ? "" : data.aws_ssm_parameter.data_source[name].value) }
+  data_sources = { for name, o in local.origens : name => o.datazone_data_source_id != "" ? o.datazone_data_source_id : (o.datazone_project != "" || local.datazone_existente ? "" : data.aws_ssm_parameter.data_source[name].value) }
 
   # variáveis de ambiente de cada projeto CodeBuild
   projects = {
-    for name, o in local.origens : "origem-${name}" => merge(
+    for name, o in local.origens : "source-${name}" => merge(
       o.glue_database_visao == "" ? {} : { GLUE_DATABASE_VISAO = o.glue_database_visao },
       {
         ORIGEM_NOME             = name
-        ARTIFACT_ORIGEM         = "origem_${replace(name, "-", "_")}" # pasta CODEBUILD_SRC_DIR_<artefato> do repositório
+        ARTIFACT_ORIGEM         = "source_${replace(name, "-", "_")}" # pasta CODEBUILD_SRC_DIR_<artefato> do repositório
         GLUE_DATABASE           = o.glue_database
         GLUE_REGIAO             = o.glue_regiao
         TABELA_PREFIXO          = o.tabela_prefixo
@@ -105,15 +108,17 @@ data "aws_caller_identity" "current" {}
 
 # IDs criados pelo provisionamento do catálogo (scripts/provisionar_catalogo.py)
 data "aws_ssm_parameter" "domain_id" {
-  name = "/${local.project}/datazone/domain_id"
+  count = local.datazone_existente ? 0 : 1
+  name  = "/${local.project}/datazone/domain_id"
 }
 
 data "aws_ssm_parameter" "project_id" {
-  name = "/${local.project}/datazone/project_id"
+  count = local.datazone_existente ? 0 : 1
+  name  = "/${local.project}/datazone/project_id"
 }
 
 data "aws_ssm_parameter" "data_source" {
-  for_each = { for n, o in local.origens : n => o if o.datazone_data_source_id == "" && o.datazone_project == "" }
+  for_each = { for n, o in local.origens : n => o if o.datazone_data_source_id == "" && o.datazone_project == "" && !local.datazone_existente }
   name     = "/${local.project}/datazone/data_source/${each.key}"
 }
 data "aws_partition" "current" {}
@@ -158,7 +163,7 @@ resource "aws_s3_bucket" "artifacts" {
   #checkov:skip=CKV_AWS_18:bucket só de artefatos temporários, sem log de acesso
   #checkov:skip=CKV_AWS_144:artefatos são recriados a cada execução, sem replicação
   #checkov:skip=CKV2_AWS_62:não há consumidor de eventos deste bucket
-  bucket_prefix = "${substr(local.project, 0, 20)}-artefatos-"
+  bucket_prefix = "${substr(local.project, 0, 20)}-artifacts-"
   force_destroy = true
 }
 
@@ -218,7 +223,7 @@ data "aws_iam_policy_document" "codebuild_trust" {
 }
 
 resource "aws_iam_role" "publicar" {
-  name               = "${local.project}-codebuild-publicar" # infra/governance confia nesta role
+  name               = "${local.project}-codebuild-publish" # infra/governance confia nesta role
   assume_role_policy = data.aws_iam_policy_document.codebuild_trust.json
 }
 
@@ -276,7 +281,7 @@ data "aws_iam_policy_document" "publicar" {
 }
 
 resource "aws_iam_role_policy" "publicar" {
-  name   = "publicar"
+  name   = "publish"
   role   = aws_iam_role.publicar.id
   policy = data.aws_iam_policy_document.publicar.json
 }
@@ -378,7 +383,7 @@ resource "aws_iam_role_policy" "pipeline" {
 # então os demais repositórios terminam sem mudança. Uma falha num repositório não impede os outros de publicar.
 resource "aws_codepipeline" "publicar" {
   count          = length(local.origens) > 0 ? 1 : 0
-  name           = "${local.project}-publicar"
+  name           = "${local.project}-publish"
   role_arn       = aws_iam_role.pipeline.arn
   pipeline_type  = "V2"
   execution_mode = "QUEUED"
@@ -398,7 +403,7 @@ resource "aws_codepipeline" "publicar" {
     content {
       provider_type = "CodeStarSourceConnection"
       git_configuration {
-        source_action_name = "origem-${trigger.key}"
+        source_action_name = "source-${trigger.key}"
         push {
           branches {
             includes = [trigger.value.branch]
@@ -416,12 +421,12 @@ resource "aws_codepipeline" "publicar" {
 
     # o código vem deste repositório, mas um push nele não dispara o pipeline
     action {
-      name             = "codigo"
+      name             = "code"
       category         = "Source"
       owner            = "AWS"
       provider         = "CodeStarSourceConnection"
       version          = "1"
-      output_artifacts = ["codigo"]
+      output_artifacts = ["code"]
       configuration = {
         ConnectionArn    = local.connection_arn
         FullRepositoryId = var.repositorio_datazone
@@ -433,12 +438,12 @@ resource "aws_codepipeline" "publicar" {
     dynamic "action" {
       for_each = local.origens
       content {
-        name             = "origem-${action.key}"
+        name             = "source-${action.key}"
         category         = "Source"
         owner            = "AWS"
         provider         = "CodeStarSourceConnection"
         version          = "1"
-        output_artifacts = ["origem_${replace(action.key, "-", "_")}"]
+        output_artifacts = ["source_${replace(action.key, "-", "_")}"]
         configuration = {
           ConnectionArn    = local.connection_arn
           FullRepositoryId = action.value.repositorio
@@ -449,20 +454,20 @@ resource "aws_codepipeline" "publicar" {
   }
 
   stage {
-    name = "Publicar"
+    name = "Publish"
 
     dynamic "action" {
       for_each = local.origens
       content {
-        name            = "publicar-${action.key}"
+        name            = "publish-${action.key}"
         category        = "Build"
         owner           = "AWS"
         provider        = "CodeBuild"
         version         = "1"
-        input_artifacts = ["codigo", "origem_${replace(action.key, "-", "_")}"]
+        input_artifacts = ["code", "source_${replace(action.key, "-", "_")}"]
         configuration = {
-          ProjectName   = aws_codebuild_project.this["origem-${action.key}"].name
-          PrimarySource = "codigo"
+          ProjectName   = aws_codebuild_project.this["source-${action.key}"].name
+          PrimarySource = "code"
         }
       }
     }

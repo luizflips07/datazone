@@ -13,6 +13,7 @@ data source = glue-<origem>. Parâmetros gravados (SSM, tipo String):
 from __future__ import annotations
 
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -173,6 +174,38 @@ def ensure_member(dz, domain: str, project: str, role_arn: str) -> None:
             raise
 
 
+def owner_identity(value: str, account: str, partition: str) -> tuple[str, str]:
+    """Aceita o nome de um usuário IAM ou o ARN de um usuário ou role IAM."""
+    arn = value if value.startswith("arn:") else f"arn:{partition}:iam::{account}:user/{value}"
+    if ":user/" in arn:
+        return arn, "IAM_USER"
+    if ":role/" in arn:
+        return arn, "IAM_ROLE"
+    raise ProvisionError(f"DATAZONE_DONOS: '{value}' não é um usuário nem uma role IAM")
+
+
+def ensure_owner(dz, domain: str, project: str, arn: str, user_type: str) -> None:
+    """Torna a pessoa dona do projeto: é o que permite aprovar assinaturas no portal."""
+    from botocore.exceptions import ClientError
+
+    try:
+        dz.create_user_profile(domainIdentifier=domain, userIdentifier=arn, userType=user_type)
+    except ClientError as exc:
+        if code(exc) not in ("ConflictException", "ValidationException"):  # a API devolve Validation se já existe
+            raise
+    user = dz.get_user_profile(domainIdentifier=domain, userIdentifier=arn, type="IAM")["id"]
+    request = {"domainIdentifier": domain, "projectIdentifier": project}
+    while True:
+        page = dz.list_project_memberships(**request)
+        if any(m.get("memberDetails", {}).get("user", {}).get("userId") == user for m in page.get("members", [])):
+            return
+        if not page.get("nextToken"):
+            break
+        request["nextToken"] = page["nextToken"]
+    dz.create_project_membership(domainIdentifier=domain, projectIdentifier=project,
+                                 member={"userIdentifier": arn}, designation="PROJECT_OWNER")
+
+
 def ensure_data_source(dz, domain: str, project: str, env: str, name: str, access_role: str, databases: list[str],
                        timeout: float = 600, poll: float = 10, sleep=None) -> str:
     found = [s for s in dz.list_data_sources(domainIdentifier=domain, projectIdentifier=project, environmentIdentifier=env)
@@ -199,21 +232,23 @@ def origens(folder: Path) -> dict[str, dict]:
     return {f.stem: (yaml.safe_load(f.read_text(encoding="utf-8")) or {}) for f in sorted(folder.glob("*.yaml"))}
 
 
-def provision(clients: dict, cfg: dict, cadastrados: dict[str, dict], account: str, partition: str = "aws") -> dict:
+def provision(clients: dict, cfg: dict, cadastrados: dict[str, dict], account: str, partition: str = "aws",
+              owners: tuple = ()) -> dict:
     project, region = cfg["project"], cfg["region"]
-    project_name = (cfg.get("datazone") or {}).get("project", "produtor")
+    project_name = (cfg.get("datazone") or {}).get("project", "producer")
     iam, dz = clients["iam"], clients["datazone"]
     for origem, body in cadastrados.items():
         if body.get("glue_regiao", region) != region:
             raise ProvisionError(f"{origem}: glue_regiao {body['glue_regiao']} difere de region ({region}); "
                                  "o ambiente do catálogo precisa estar na mesma região do database")
     base = f"arn:{partition}:iam::{account}:role"
+    identities = [owner_identity(o, account, partition) for o in owners]  # valida antes de criar qualquer coisa
     domain_role = ensure_role(iam, f"{project}-domain-execution", trust(account, True), DOMAIN_POLICY)
     prov_role = ensure_role(iam, f"{project}-provisioning", trust(account, False), PROVISIONING_POLICY)
     domain = ensure_domain(dz, project, domain_role)
 
     def setup() -> tuple[str, str, str]:
-        bucket = f"{project}-dados-{account}-{region}"
+        bucket = f"{project}-data-{account}-{region}"
         ensure_bucket(clients["s3"], bucket, region)
         return ensure_role(iam, f"{project}-glue-access", trust(account, False), ACCESS_POLICY), prov_role, bucket
 
@@ -222,6 +257,8 @@ def provision(clients: dict, cfg: dict, cadastrados: dict[str, dict], account: s
     project_id = ensure_project(dz, domain, project_name)
     env = ensure_environment(dz, domain, project_id, blueprint, account, region, f"lake-{project_name}")
     ensure_member(dz, domain, project_id, f"{base}/{project}-datazone-sync")
+    for arn, user_type in identities:
+        ensure_owner(dz, domain, project_id, arn, user_type)
     sources = {}
     for origem, body in cadastrados.items():
         databases = [d for d in (body["glue_database"], body.get("glue_database_visao")) if d]
@@ -234,11 +271,30 @@ def provision(clients: dict, cfg: dict, cadastrados: dict[str, dict], account: s
     return {"domain": domain, "project": project_id, "environment": env, "data_sources": sources}
 
 
+def existing_datazone(cfg: dict) -> str:
+    """ID do domínio informado no config.yaml. Preenchido = o DataZone já existe e nada é criado nele."""
+    datazone = cfg.get("datazone") or {}
+    domain = str(datazone.get("domain_id") or "").strip()
+    if not domain and str(datazone.get("project_id") or "").strip():
+        raise ProvisionError("config.yaml: datazone.project_id exige datazone.domain_id")
+    if domain and not domain.startswith(("dzd-", "dzd_")):
+        raise ProvisionError(f"config.yaml: datazone.domain_id '{domain}' não é um ID de domínio (dzd-... ou dzd_...)")
+    return domain
+
+
 def main() -> int:
     import boto3
     from botocore.config import Config
 
     cfg = yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8"))
+    try:
+        domain = existing_datazone(cfg)
+    except ProvisionError as exc:
+        print(f"ERRO: {exc}")
+        return 1
+    if domain:
+        print(f"DataZone existente ({domain}): nada é criado no catálogo; o pipeline só publica os assets")
+        return 0
     region = cfg["region"]
     config = Config(retries={"max_attempts": 8, "mode": "adaptive"})
     clients = {name: boto3.client(name, region_name=region, config=config)
@@ -246,7 +302,8 @@ def main() -> int:
     identity = boto3.client("sts", region_name=region).get_caller_identity()
     partition = identity["Arn"].split(":")[1]
     try:
-        result = provision(clients, cfg, origens(ROOT / "cadastrados"), identity["Account"], partition)
+        owners = tuple(o.strip() for o in os.environ.get("DATAZONE_DONOS", "").split(",") if o.strip())
+        result = provision(clients, cfg, origens(ROOT / "cadastrados"), identity["Account"], partition, owners)
     except ProvisionError as exc:
         print(f"ERRO: {exc}")
         return 1

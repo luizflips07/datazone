@@ -35,7 +35,7 @@ CLASSIFICATIONS = ("public", "internal", "confidential", "restricted")
 FREQUENCIES = {"tempo_real": "Tempo real", "horaria": "Horária", "diaria": "Diária", "semanal": "Semanal",
                "mensal": "Mensal", "sob_demanda": "Sob demanda"}
 PERSONAL_MARK = " (dado pessoal)"
-PERSONAL_FILTER = "sem_dado_pessoal"  # filtro de colunas criado no asset
+PERSONAL_FILTER = "without_personal_data"  # filtro de colunas criado no asset
 IDENT = re.compile(r"^[a-z_][a-z0-9_]*$")
 DYNAMO_TYPES = {"S": "string", "N": "double", "BOOL": "boolean", "JSON": "string"}
 COMMON_FORM = "AssetCommonDetailsForm"

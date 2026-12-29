@@ -30,7 +30,7 @@ flowchart LR
 ```
 
 1. Você cadastra um database: cria `cadastrados/<origem>.yaml` com o repositório e o database Glue. Os IDs do DataZone são descobertos.
-2. O merge do PR na `main` roda o `deploy`: valida e aplica, sem outra aprovação. Ele cria a role de sincronização, o domínio, o projeto, o ambiente e os data sources do DataZone (gravando os IDs no SSM) e o pipeline único `<project>-publicar` e o projeto CodeBuild `<project>-origem-<origem>`.
+2. O merge do PR na `main` roda o `deploy`: valida e aplica, sem outra aprovação. Ele cria a role de sincronização, o domínio, o projeto, o ambiente e os data sources do DataZone (gravando os IDs no SSM) e o pipeline único `<project>-publish` e o projeto CodeBuild `<project>-source-<origem>`.
 3. Quando alguém cria ou altera um arquivo em `tables/` de qualquer repositório cadastrado, o pipeline roda sozinho.
 4. O pipeline confere os arquivos, espera as tabelas existirem no Glue, roda o data source do DataZone e grava os
    metadados em cada asset.
@@ -63,7 +63,7 @@ Os campos opcionais (`branch`, `glue_database_visao`, `glue_regiao`, `tabela_pre
 | Push na `main` que muda `cadastrados/`, `infra/pipeline/`, `pipeline/` ou `config.yaml` | `deploy` completo, sem aprovação extra: vale a aprovação do PR |
 | Manual, modo `completo` | igual ao push |
 | Manual, modo `plan` | mostra o que mudaria, sem alterar nada |
-| Push em `tables/*.yaml` de um repositório cadastrado | o pipeline `<project>-publicar` roda e publica no DataZone |
+| Push em `tables/*.yaml` de um repositório cadastrado | o pipeline `<project>-publish` roda e publica no DataZone |
 
 A execução manual fica em **Actions → deploy → Run workflow**.
 

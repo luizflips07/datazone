@@ -202,7 +202,7 @@ def test_first_run_creates_everything_and_publishes_ids(monkeypatch):
         "cat-provisioning",
         "cat-glue-access",
     }
-    assert f"cat-dados-{ACC}-us-east-1" in c["s3"].buckets
+    assert f"cat-data-{ACC}-us-east-1" in c["s3"].buckets
     assert c["ssm"].params["/cat/datazone/domain_id"] == result["domain"]
     assert c["ssm"].params["/cat/datazone/project_id"] == result["project"]
     assert (
@@ -269,3 +269,53 @@ def test_wait_for_fails_on_failed_status_and_timeout():
             sleep=lambda s: None,
             clock=lambda: next(ticks),
         )
+
+
+class _Members:
+    def __init__(self, members):
+        self.members, self.added = members, []
+
+    def create_user_profile(self, **_):
+        pass
+
+    def get_user_profile(self, **_):
+        return {"id": "u1"}
+
+    def list_project_memberships(self, **_):
+        return {"members": [{"memberDetails": {"user": {"userId": m}}} for m in self.members]}
+
+    def create_project_membership(self, **request):
+        self.added.append(request)
+
+
+@pytest.mark.parametrize("members,added", [([], 1), (["u1"], 0)])
+def test_owner_is_added_only_once(members, added):
+    dz = _Members(members)
+    pc.ensure_owner(dz, "d", "p", "arn:aws:iam::123:user/ana", "IAM_USER")
+    assert len(dz.added) == added
+    assert all(r["designation"] == "PROJECT_OWNER" for r in dz.added)
+
+
+def test_owner_accepts_user_name_or_arn():
+    assert pc.owner_identity("ana", "123", "aws") == ("arn:aws:iam::123:user/ana", "IAM_USER")
+    assert pc.owner_identity("arn:aws:iam::123:role/adm", "123", "aws")[1] == "IAM_ROLE"
+    with pytest.raises(pc.ProvisionError):
+        pc.owner_identity("arn:aws:iam::123:root", "123", "aws")
+
+
+@pytest.mark.parametrize("datazone,expected", [({}, ""), ({"domain_id": None}, ""), ({"domain_id": " dzd-abc "}, "dzd-abc")])
+def test_reads_the_existing_domain_from_config(datazone, expected):
+    assert pc.existing_datazone({"datazone": datazone}) == expected
+
+
+@pytest.mark.parametrize("datazone", [{"project_id": "p1"}, {"domain_id": "meu-dominio"}])
+def test_rejects_incomplete_existing_datazone(datazone):
+    with pytest.raises(pc.ProvisionError):
+        pc.existing_datazone({"datazone": datazone})
+
+
+def test_existing_datazone_creates_nothing(monkeypatch, capsys):
+    monkeypatch.setattr(pc.yaml, "safe_load", lambda _: {"region": "us-east-1", "datazone": {"domain_id": "dzd-abc"}})
+    monkeypatch.setattr("boto3.client", lambda *a, **k: pytest.fail("não deveria chamar a AWS"))
+    assert pc.main() == 0
+    assert "nada é criado" in capsys.readouterr().out

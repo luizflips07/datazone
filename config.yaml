@@ -1,14 +1,18 @@
 # Configuração global (lida pelo Terraform via yamldecode).
 # Sem contas nem buckets reais; os ARNs do github_oidc abaixo são a única exceção (docs/COMO_EXECUTAR.md).
 # Os databases publicados ficam em cadastrados/.
-project: catalogo-dados
+project: data-catalog
 environment: prod
 region: us-east-1
 
-# Catálogo criado pelo deploy (scripts/provisionar_catalogo.py): o domínio tem o nome de "project"
+# Por padrão o deploy cria o catálogo (scripts/provisionar_catalogo.py): o domínio tem o nome de "project".
+# Para publicar num DataZone que JÁ EXISTE, preencha domain_id: o deploy não cria nada no DataZone
+# (docs/CODEPIPELINE.md). Mesma conta e região deste arquivo.
 datazone:
-  project: produtor  # projeto do DataZone que recebe os data sources
-  # true: cada asset com coluna pessoal ganha o filtro "sem_dado_pessoal". Exige a tabela gerenciada
+  domain_id: ""      # ex.: dzd-abc123def456
+  project_id: ""     # opcional: vazio = descoberto pelo database
+  project: producer  # projeto do DataZone que recebe os data sources
+  # true: cada asset com coluna pessoal ganha o filtro "without_personal_data". Exige a tabela gerenciada
   # pelo Lake Formation (docs/CODEPIPELINE.md)
   filtro_dado_pessoal: false
 
@@ -19,7 +23,7 @@ sync:
 # Saídas do infra/github_oidc, aplicado à mão uma vez: terraform output -raw config_yaml
 # O deploy (GitHub Actions) lê estes dois valores para assumir a role e abrir o state.
 github_oidc:
-  infra_role_arn: "arn:aws:iam::022056094267:role/gha-catalogo-dados-infra"
+  infra_role_arn: "arn:aws:iam::022056094267:role/gha-data-catalog-infra"
   kms_key_arn: "arn:aws:kms:us-east-1:022056094267:key/736a55a4-fc64-4f93-ad51-7b3953b5d6eb"
 
 tags:

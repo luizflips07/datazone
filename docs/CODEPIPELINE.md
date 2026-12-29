@@ -26,7 +26,7 @@ Existe **um único pipeline para todos os repositórios** de `cadastrados/`:
 
 | Pipeline | Dispara quando | Estágios |
 |---|---|---|
-| `<project>-publicar` | muda `tables/*.yaml` em qualquer repositório cadastrado | Source → Publicar |
+| `<project>-publish` | muda `tables/*.yaml` em qualquer repositório cadastrado | Source → Publicar |
 
 - **Source:** uma ação para este repositório (código) e uma por arquivo de `cadastrados/`. Cada repositório tem o seu gatilho, restrito a `tables/*.yaml` e à branch dele.
 - **Publicar:** uma ação CodeBuild por arquivo, em paralelo. Uma falha num repositório não impede os outros de publicar.
@@ -122,16 +122,42 @@ as colunas do arquivo aparecem no *README* do asset.
 ### Filtro de colunas com dado pessoal (desligado por padrão)
 
 Com `datazone.filtro_dado_pessoal: true` no `config.yaml`, a publicação cria ou atualiza o filtro
-`sem_dado_pessoal` em cada asset com coluna pessoal. Na RAW, ele esconde também `newimage`, `oldimage` e,
+`without_personal_data` em cada asset com coluna pessoal. Na RAW, ele esconde também `newimage`, `oldimage` e,
 se a chave for pessoal, `keys`.
 
 - **O filtro não bloqueia nada sozinho.** Ao aprovar uma assinatura no portal, escolha o filtro.
+- **Quem aprova precisa ser dono do projeto.** Informe os usuários IAM na variável `DATAZONE_DONOS` do GitHub
+  e rode o deploy.
 - **Só vale para acesso concedido pelo DataZone.** Quem tem permissão direta no S3 ou no IAM vê tudo.
 - **Exige Lake Formation.** A tabela precisa ser gerenciada por ele e sem `IAMAllowedPrincipals`.
 - **Nada é apagado.** Se as colunas deixarem de ser pessoais, remova o filtro à mão.
 - **Ainda não testado na AWS**, em especial em views do Athena e em colunas de partição.
 
 Para criar e publicar tudo sem pipeline, veja [CRIACAO_MANUAL.md](CRIACAO_MANUAL.md).
+
+## Usar um DataZone que já existe
+
+Preencha no `config.yaml`:
+
+```yaml
+datazone:
+  domain_id: "dzd-abc123def456"
+  project_id: "abc123def456"   # opcional
+```
+
+O deploy **não cria nada no DataZone** (domínio, blueprint, projeto, ambiente, membros ou data source) e
+`DATAZONE_DONOS` é ignorada. Ele cria só a role `<project>-datazone-sync`, o CodePipeline e os CodeBuild,
+que publicam os metadados nos assets.
+
+O dono do DataZone precisa deixar pronto:
+
+1. Domínio na mesma conta e região do `config.yaml`.
+2. A role `<project>-datazone-sync` (criada no primeiro deploy) como membro **contribuidor** do projeto.
+3. Um data source Glue no projeto que inclua o `glue_database` (e o `glue_database_visao`) de cada arquivo
+   de `cadastrados/`, com acesso às tabelas.
+
+Sem `project_id`, o projeto é descoberto pelo database entre os que a role enxerga. O data source é sempre
+descoberto pelo database; `datazone_data_source_id` no arquivo de `cadastrados/` fixa um.
 
 ## Como instalar
 

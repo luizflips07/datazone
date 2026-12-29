@@ -174,8 +174,8 @@ Envie o código:
 git push -u origin main
 ```
 
-O push dispara o `deploy`, sem aprovação extra. Ao terminar, existem o pipeline `<project>-publicar` e um projeto
-CodeBuild `<project>-origem-<origem>` por arquivo.
+O push dispara o `deploy`, sem aprovação extra. Ao terminar, existem o pipeline `<project>-publish` e um projeto
+CodeBuild `<project>-source-<origem>` por arquivo.
 
 ## 8. Autorizar a conexão com o GitHub
 
@@ -198,7 +198,7 @@ O disparo automático acontece quando muda algo em `cadastrados/`, `infra/pipeli
 ### Publicar metadados (feito pelo pipeline)
 
 Em um repositório cadastrado, crie ou altere `tables/<tabela>.yaml` e faça push na branch informada. O pipeline
-`<project>-publicar` dispara sozinho. Acompanhe no console: **CodePipeline → Pipelines**.
+`<project>-publish` dispara sozinho. Acompanhe no console: **CodePipeline → Pipelines**.
 
 ### Manual, pelo site do GitHub
 

@@ -48,7 +48,7 @@ $arquivos = @(Get-ChildItem (Join-Path $raiz "cadastrados") -Filter *.yaml)
 Add-Resultado "cadastrados/ tem ao menos um database" ($arquivos.Count -gt 0) "$($arquivos.Count) arquivo(s)"
 
 # Um unico pipeline para todos os repositorios
-$pipeline = "$projeto-publicar"
+$pipeline = "$projeto-publish"
 $p = Get-Json { aws codepipeline get-pipeline --region $Region --name $pipeline --output json }
 Add-Resultado "pipeline $pipeline existe" ($null -ne $p)
 $estado = Get-Json { aws codepipeline get-pipeline-state --region $Region --name $pipeline --output json }
@@ -57,12 +57,12 @@ foreach ($arquivo in $arquivos) {
     $origem = $arquivo.BaseName
     $texto = Get-Content $arquivo.FullName -Raw
 
-    $nomeBuild = "$projeto-origem-$origem"
+    $nomeBuild = "$projeto-source-$origem"
     $b = Get-Json { aws codebuild batch-get-projects --region $Region --names $nomeBuild --output json }
     Add-Resultado "[$origem] projeto CodeBuild existe" ($b -and @($b.projects).Count -eq 1)
 
     $acoes = @()
-    if ($estado) { $acoes = @($estado.stageStates | ForEach-Object { $_.actionStates } | Where-Object { $_.actionName -in "origem-$origem", "publicar-$origem" }) }
+    if ($estado) { $acoes = @($estado.stageStates | ForEach-Object { $_.actionStates } | Where-Object { $_.actionName -in "source-$origem", "publish-$origem" }) }
     $status = @($acoes | ForEach-Object { $_.latestExecution.status })
     $ok = $acoes.Count -eq 2 -and -not ($status | Where-Object { $_ -in "Failed", "Stopped" })
     Add-Resultado "[$origem] fonte e publicacao no pipeline, sem falha" $ok "acoes: $($status -join ', ')"

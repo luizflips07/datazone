@@ -1,6 +1,6 @@
 # Modelo de um database cadastrado. Copie para cadastrados/<origem>.yaml (o nome do arquivo é o nome da origem:
 # até 30 caracteres, minúsculas, números e hífen) e envie para a main.
-# Cada arquivo .yaml desta pasta cria um pipeline <project>-origem-<origem> no CodePipeline, que publica os
+# Cada arquivo .yaml desta pasta cria um pipeline <project>-source-<origem> no CodePipeline, que publica os
 # metadados no DataZone sempre que tables/*.yaml mudar no repositório abaixo. Arquivos .example são ignorados.
 
 repositorio: dono/repo-de-dados        # obrigatório: repositório com a pasta tables/ (dono/repositorio)
@@ -13,7 +13,7 @@ tabela_prefixo: dynamodb_              # opcional: tabela Glue = <prefixo><table
 
 # O projeto e o data source são descobertos sozinhos: vale o data source Glue que inclui o glue_database.
 # Só informe se houver mais de um (erro "mais de um data source"):
-# datazone_project: produtor            # nome do projeto que desempata
+# datazone_project: producer            # nome do projeto que desempata
 # datazone_project_id / datazone_data_source_id: IDs fixos (opcional)
 
 # Valores usados quando o arquivo da tabela não informa

@@ -32,7 +32,7 @@ def test_missing_required_fields(tmp_path):
 
 
 def test_datazone_fields_are_optional_but_not_examples(tmp_path):
-    write(tmp_path, "origem.yaml", VALID + "datazone_project: produtor\ndatazone_project_id: abc123\ndatazone_data_source_id: def456\n")
+    write(tmp_path, "origem.yaml", VALID + "datazone_project: producer\ndatazone_project_id: abc123\ndatazone_data_source_id: def456\n")
     assert vc.check_folder(tmp_path) == []
     write(tmp_path, "origem.yaml", VALID + "datazone_project_id: xxxxxxxxxxxxxx\n")
     assert any("valor de exemplo" in e for e in vc.check_folder(tmp_path))

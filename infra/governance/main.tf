@@ -12,7 +12,7 @@ locals {
   cfg       = yamldecode(file("${path.module}/../../config.yaml"))
   partition = data.aws_partition.current.partition
   # Mesmo nome usado em infra/pipeline: a role do CodeBuild que publica
-  producer_roles = ["arn:${local.partition}:iam::${var.producer_account_id}:role/${local.cfg.project}-codebuild-publicar"]
+  producer_roles = ["arn:${local.partition}:iam::${var.producer_account_id}:role/${local.cfg.project}-codebuild-publish"]
 }
 
 provider "aws" {

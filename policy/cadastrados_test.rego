@@ -26,7 +26,7 @@ test_missing_database if {
 }
 
 test_datazone_fields_are_optional if {
-	body := object.union(good, {"datazone_project": "produtor", "datazone_project_id": "abc123", "datazone_data_source_id": "def456"})
+	body := object.union(good, {"datazone_project": "producer", "datazone_project_id": "abc123", "datazone_data_source_id": "def456"})
 	count(check(body)) == 0
 }
 

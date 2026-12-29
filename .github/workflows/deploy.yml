@@ -87,6 +87,8 @@ jobs:
       - name: Provisionar o catálogo (domínio, projeto, ambiente e data sources) e gravar os IDs no SSM
         if: inputs.modo != 'plan'
         working-directory: .
+        env:
+          DATAZONE_DONOS: ${{ vars.DATAZONE_DONOS }}  # usuários IAM donos do projeto, separados por vírgula
         run: |
           pip install --quiet boto3 pyyaml
           python scripts/provisionar_catalogo.py

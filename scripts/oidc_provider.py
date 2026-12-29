@@ -15,13 +15,17 @@ import json
 import sys
 
 
+# nomes anteriores do projeto: sem eles, renomear faria o Terraform remover o provedor que ele mesmo criou
+PREVIOUS_PROJECTS = ("catalogo-dados",)
+
+
 def find(iam, project: str, url: str) -> dict[str, str]:
     for item in iam.list_open_id_connect_providers()["OpenIDConnectProviderList"]:
         arn = item["Arn"]
         if not arn.endswith(f"/{url}"):
             continue
         tags = {t["Key"]: t["Value"] for t in iam.list_open_id_connect_provider_tags(OpenIDConnectProviderArn=arn).get("Tags", [])}
-        managed = tags.get("project") == project and tags.get("managed-by") == "terraform"
+        managed = tags.get("project") in (project, *PREVIOUS_PROJECTS) and tags.get("managed-by") == "terraform"
         return {"exists": "true", "managed": str(managed).lower(), "arn": arn}
     return {"exists": "false", "managed": "false", "arn": ""}
 

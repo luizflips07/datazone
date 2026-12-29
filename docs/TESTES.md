@@ -133,8 +133,8 @@ Outros parâmetros: `-Region` (padrão `us-east-1`). Para cada arquivo de `cadas
 |---|---|
 | Credencial AWS | `sts get-caller-identity` responde |
 | `cadastrados/` | há ao menos um arquivo |
-| Pipeline `<project>-publicar` | existe |
-| Projeto CodeBuild `<project>-origem-<origem>` (um por arquivo) | existe |
+| Pipeline `<project>-publish` | existe |
+| Projeto CodeBuild `<project>-source-<origem>` (um por arquivo) | existe |
 | Projeto CodeBuild | existe |
 | Última execução | nenhum estágio terminou em `Failed` ou `Stopped` |
 | Data source do DataZone | status `READY` ou `RUNNING` |

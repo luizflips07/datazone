@@ -2,4 +2,4 @@
 # Os repositórios e databases NÃO ficam aqui: cada um é um arquivo em cadastrados/.
 repositorio_datazone   = "dono/datazone"
 datazone_domain_id     = "dzd-xxxxxxxxxxxxxx"
-datazone_sync_role_arn = "arn:aws:iam::123456789012:role/catalogo-dados-datazone-sync"
+datazone_sync_role_arn = "arn:aws:iam::123456789012:role/data-catalog-datazone-sync"

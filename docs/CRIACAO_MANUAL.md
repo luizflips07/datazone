@@ -57,7 +57,7 @@ $SA = "sa-east-1"
 $US = "us-east-1"
 $CONTA = aws sts get-caller-identity --query Account --output text
 $STATE_SA = "catalogo-dados-state-$CONTA"
-$DADOS_SA = "catalogo-dados-dados-$CONTA"
+$DADOS_SA = "data-catalog-data-$CONTA"
 $DADOS_US = "catalogo-dados-use1-$CONTA"
 $STATE_US = "catalogo-dados-tfstate-$CONTA"
 $RAW = "catalogo-dados-raw-$CONTA"
@@ -102,10 +102,10 @@ foreach ($b in $STATE_SA, $STATE_US) { aws s3api put-bucket-versioning --bucket 
 @"
 {"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"datazone.amazonaws.com"},"Action":"sts:AssumeRole","Condition":{"StringEquals":{"aws:SourceAccount":"$CONTA"}}}]}
 "@ | Set-Content "$PASTA\trust-datazone.json" -Encoding ascii
-aws iam create-role --role-name catalogo-dados-domain-execution --assume-role-policy-document "file://$PASTA\trust-dominio.json"
-aws iam attach-role-policy --role-name catalogo-dados-domain-execution --policy-arn arn:aws:iam::aws:policy/service-role/AmazonDataZoneDomainExecutionRolePolicy
-aws iam create-role --role-name catalogo-dados-provisioning --assume-role-policy-document "file://$PASTA\trust-datazone.json"
-aws iam attach-role-policy --role-name catalogo-dados-provisioning --policy-arn arn:aws:iam::aws:policy/AmazonDataZoneRedshiftGlueProvisioningPolicy
+aws iam create-role --role-name data-catalog-domain-execution --assume-role-policy-document "file://$PASTA\trust-dominio.json"
+aws iam attach-role-policy --role-name data-catalog-domain-execution --policy-arn arn:aws:iam::aws:policy/service-role/AmazonDataZoneDomainExecutionRolePolicy
+aws iam create-role --role-name data-catalog-provisioning --assume-role-policy-document "file://$PASTA\trust-datazone.json"
+aws iam attach-role-policy --role-name data-catalog-provisioning --policy-arn arn:aws:iam::aws:policy/AmazonDataZoneRedshiftGlueProvisioningPolicy
 ```
 
 Espere uns 15 segundos: uma role recém-criada demora a ficar visível.
@@ -115,7 +115,7 @@ Espere uns 15 segundos: uma role recém-criada demora a ficar visível.
 **Por quê:** o domínio é o recipiente de tudo no DataZone: projetos, catálogo e usuários.
 
 ```powershell
-$DOMINIO = aws datazone create-domain --region $SA --name catalogo-dados --domain-execution-role "arn:aws:iam::${CONTA}:role/catalogo-dados-domain-execution" --query id --output text
+$DOMINIO = aws datazone create-domain --region $SA --name data-catalog --domain-execution-role "arn:aws:iam::${CONTA}:role/data-catalog-domain-execution" --query id --output text
 aws datazone get-domain --region $SA --identifier $DOMINIO --query status --output text
 ```
 
@@ -137,7 +137,7 @@ $BLUEPRINT = aws datazone list-environment-blueprints --region $SA --domain-iden
 @"
 {"$SA":{"S3Location":"s3://$DADOS_SA/datazone"},"$US":{"S3Location":"s3://$DADOS_US/datazone"}}
 "@ | Set-Content "$PASTA\regional.json" -Encoding ascii
-aws datazone put-environment-blueprint-configuration --region $SA --domain-identifier $DOMINIO --environment-blueprint-identifier $BLUEPRINT --enabled-regions $SA $US --manage-access-role-arn "arn:aws:iam::${CONTA}:role/$ACESSO" --provisioning-role-arn "arn:aws:iam::${CONTA}:role/catalogo-dados-provisioning" --regional-parameters "file://$PASTA\regional.json"
+aws datazone put-environment-blueprint-configuration --region $SA --domain-identifier $DOMINIO --environment-blueprint-identifier $BLUEPRINT --enabled-regions $SA $US --manage-access-role-arn "arn:aws:iam::${CONTA}:role/$ACESSO" --provisioning-role-arn "arn:aws:iam::${CONTA}:role/data-catalog-provisioning" --regional-parameters "file://$PASTA\regional.json"
 ```
 
 ## 6. Criar o projeto
@@ -146,7 +146,7 @@ aws datazone put-environment-blueprint-configuration --region $SA --domain-ident
 isso que permite publicar metadados com a sua própria credencial no passo 14.
 
 ```powershell
-$PROJETO = aws datazone create-project --region $SA --domain-identifier $DOMINIO --name produtor --query id --output text
+$PROJETO = aws datazone create-project --region $SA --domain-identifier $DOMINIO --name producer --query id --output text
 ```
 
 ## 7. Criar os ambientes
@@ -157,7 +157,7 @@ a partir dele.
 ```powershell
 $PERFIL_SA = aws datazone create-environment-profile --region $SA --domain-identifier $DOMINIO --project-identifier $PROJETO --environment-blueprint-identifier $BLUEPRINT --name datalake --aws-account-id $CONTA --aws-account-region $SA --query id --output text
 $PERFIL_US = aws datazone create-environment-profile --region $SA --domain-identifier $DOMINIO --project-identifier $PROJETO --environment-blueprint-identifier $BLUEPRINT --name datalake-use1 --aws-account-id $CONTA --aws-account-region $US --query id --output text
-$AMB_SA = aws datazone create-environment --region $SA --domain-identifier $DOMINIO --project-identifier $PROJETO --environment-profile-identifier $PERFIL_SA --name lake-produtor --query id --output text
+$AMB_SA = aws datazone create-environment --region $SA --domain-identifier $DOMINIO --project-identifier $PROJETO --environment-profile-identifier $PERFIL_SA --name lake-producer --query id --output text
 $AMB_US = aws datazone create-environment --region $SA --domain-identifier $DOMINIO --project-identifier $PROJETO --environment-profile-identifier $PERFIL_US --name lake-use1 --query id --output text
 ```
 
@@ -287,7 +287,7 @@ $env:PADRAO_OWNER = "squad-dados"
 $env:PADRAO_DOMAIN = "comercial"
 $env:PADRAO_CLASSIFICATION = "confidential"
 $env:DATAZONE_DOMAIN_ID = $DOMINIO
-# projeto e data source são descobertos pelo GLUE_DATABASE (opcional: $env:DATAZONE_PROJECT = "produtor")
+# projeto e data source são descobertos pelo GLUE_DATABASE (opcional: $env:DATAZONE_PROJECT = "producer")
 Remove-Item Env:DATAZONE_SYNC_ROLE_ARN -ErrorAction SilentlyContinue
 python scripts/publicar_metadados.py validar
 python scripts/publicar_metadados.py publicar
@@ -299,7 +299,7 @@ Sem `DATAZONE_SYNC_ROLE_ARN`, o script usa a sua credencial, que precisa ser mem
 
 **Por quê:** confirma que o fluxo está ligado de ponta a ponta, e não só que os comandos terminaram.
 
-1. No console do DataZone, abra o domínio `catalogo-dados` e clique em **Open data portal**.
+1. No console do DataZone, abra o domínio `data-catalog` e clique em **Open data portal**.
 2. Pesquise `vendas`. Devem aparecer `dynamodb_vendas` e `local_vendas`.
 3. Abra `local_vendas`: a página mostra a frequência, os dados pessoais e a descrição de cada coluna.
 
@@ -326,8 +326,8 @@ Nos passos 9 a 12, preencha os valores de novo com `ci_config.py` e desfaça no 
 redefina antes as variáveis do passo 1 e recupere os IDs:
 
 ```powershell
-$DOMINIO = aws datazone list-domains --region $SA --query "items[?name=='catalogo-dados'].id | [0]" --output text
-$PROJETO = aws datazone list-projects --region $SA --domain-identifier $DOMINIO --query "items[?name=='produtor'].id | [0]" --output text
+$DOMINIO = aws datazone list-domains --region $SA --query "items[?name=='data-catalog'].id | [0]" --output text
+$PROJETO = aws datazone list-projects --region $SA --domain-identifier $DOMINIO --query "items[?name=='producer'].id | [0]" --output text
 $DS_DYNAMO = aws datazone list-data-sources --region $SA --domain-identifier $DOMINIO --project-identifier $PROJETO --query "items[?name=='glue-dynamodb'].dataSourceId | [0]" --output text
 ```
 

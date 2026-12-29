@@ -32,7 +32,9 @@ Arquivo na raiz, versionado no Git. **Não coloque aqui** contas, ARNs ou nomes 
 | `project` | Prefixo das roles, do alias KMS, dos pipelines e do caminho do state | Letras, números, `-` e `_`, **sem aspas**. Até 50 caracteres (limite do nome de role) | Espaços, acentos, pontos, valor entre aspas (o `deploy.yml` não lê) | `deploy.yml`, `github_oidc`, `governance`, `pipeline` |
 | `environment` | Informativo | Texto livre, ex.: `dev`, `prod` | | |
 | `region` | Região de todos os recursos | Código de região AWS, ex.: `us-east-1`. Deve ser **igual** à variável `AWS_REGION` do GitHub | Nome por extenso (`São Paulo`) | Terraform e scripts |
-| `datazone.filtro_dado_pessoal` | Cria o filtro `sem_dado_pessoal` nos assets com coluna pessoal (ver [CODEPIPELINE.md](CODEPIPELINE.md)) | `true` ou `false` (padrão) | Texto, `"true"` entre aspas | script de publicação |
+| `datazone.domain_id` | Publica num DataZone que já existe; o deploy não cria nada nele | ID `dzd-...`; vazio (padrão) = o deploy cria o catálogo | Domínio de outra conta ou região | `provisionar_catalogo.py`, `pipeline` |
+| `datazone.project_id` | Projeto do DataZone existente | ID do projeto ou vazio (descoberto pelo database) | Preenchido sem `domain_id` | `pipeline` |
+| `datazone.filtro_dado_pessoal` | Cria o filtro `without_personal_data` nos assets com coluna pessoal (ver [CODEPIPELINE.md](CODEPIPELINE.md)) | `true` ou `false` (padrão) | Texto, `"true"` entre aspas | script de publicação |
 | `sync.timeout_seconds` | Tempo máximo esperando o data source run do DataZone | Número inteiro positivo, até `2100` (o job é cortado em 40 minutos) | Texto | script de publicação |
 | `sync.poll_seconds` | Intervalo entre as consultas de andamento | Número positivo, menor que o timeout | Texto, negativo | script de publicação |
 | `github_oidc.infra_role_arn` | Role que o deploy assume | ARN `arn:aws:iam::<conta>:role/gha-<project>-infra`, saída `infra_role_arn` de `infra/github_oidc`. Vazio faz o deploy falhar logo no início | `deploy.yml` |
@@ -83,7 +85,7 @@ terraform apply -var="producer_account_id=<12 dígitos>"
 |---|---|
 | `cfg` | `config.yaml` lido |
 | `partition` | partição AWS (`aws`) |
-| `producer_roles` | ARN `.../role/<project>-codebuild-publicar` da conta produtora, a única que pode assumir a role |
+| `producer_roles` | ARN `.../role/<project>-codebuild-publish` da conta produtora, a única que pode assumir a role |
 
 ### Saída
 
@@ -142,7 +144,7 @@ Arquivo: `infra/github_oidc/main.tf`. Aplicado à mão, uma vez, na conta **prod
 | `config_yaml` | Trecho pronto para colar | `terraform output -raw config_yaml` |
 
 A role `infra` só tem permissões `Allow`: state, roles `<project>-*`, pipelines e projetos `<project>-*`, conexão do
-GitHub, buckets `<project>-artefatos-*` e chaves KMS. Não tem acesso a Glue, DataZone nem dados.
+GitHub, buckets `<project>-artifacts-*` e chaves KMS. Não tem acesso a Glue, DataZone nem dados.
 
 ### Backend dos stacks manuais
 
@@ -167,6 +169,7 @@ Tudo fica no nível do **repositório**. O environment `infra-prod` guarda só a
 | 1 | `AWS_REGION` | variável | repositório | Região do deploy | ex.: `us-east-1`, igual a `region` | `config.yaml` |
 | 2 | `TFSTATE_BUCKET` | secret | repositório | Bucket do state | nome, sem `s3://` | você criou |
 | 3 | `CONNECTION_ARN` | secret (opcional) | repositório | Conexão com o GitHub já existente | ARN de conexão. Vazio = o deploy cria uma | console AWS |
+| 4 | `DATAZONE_DONOS` | variável (opcional) | repositório | Pessoas que viram donas do projeto no DataZone e podem aprovar assinaturas | Nomes de usuário IAM ou ARNs de usuário/role, separados por vírgula. Vazio = ninguém. Retirar um nome não remove o acesso | console IAM |
 
 ```powershell
 gh variable set AWS_REGION --body "us-east-1"
@@ -214,8 +217,8 @@ Aplicado pelo workflow `deploy` (ou à mão). State: `<project>/pipeline.tfstate
 
 Os databases e os repositórios **não** são variáveis: vêm dos arquivos de `cadastrados/`.
 
-Para cada arquivo, o Terraform cria `<project>-origem-<origem>` (CodePipeline) e o projeto CodeBuild de mesmo nome.
-Os demais recursos são únicos: conexão, chave KMS, bucket de artefatos e as roles `<project>-codebuild-publicar` e
+Para cada arquivo, o Terraform cria `<project>-source-<origem>` (CodePipeline) e o projeto CodeBuild de mesmo nome.
+Os demais recursos são únicos: conexão, chave KMS, bucket de artefatos e as roles `<project>-codebuild-publish` e
 `<project>-codepipeline`.
 
 Saídas: `connection_arn`, `pipelines`, `codebuild_publicar_role_arn`.

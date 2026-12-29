@@ -43,7 +43,7 @@ locals {
   # mesmas keys do deploy.yml: o pipeline e a role de sincronização (governança)
   state_keys = ["${local.project}/pipeline.tfstate", "${local.project}/governance.tfstate"]
   # prefixo do bucket de artefatos criado por infra/pipeline
-  bucket_prefix = "${substr(local.project, 0, 20)}-artefatos-"
+  bucket_prefix = "${substr(local.project, 0, 20)}-artifacts-"
   subject       = var.github_subject_prefix != "" ? var.github_subject_prefix : "repo:${var.github_repository}"
 
   # O provedor OIDC é um só por conta. Se já existe e é de outro projeto, usa o existente; se não existe ou foi criado
@@ -269,7 +269,7 @@ data "aws_iam_policy_document" "infra" {
       "s3:CreateBucket", "s3:HeadBucket", "s3:ListBucket", "s3:GetBucketLocation", "s3:PutBucketPublicAccessBlock",
       "s3:PutEncryptionConfiguration", "s3:PutBucketVersioning", "s3:GetBucketVersioning",
     ]
-    resources = ["${local.arn}:s3:::${local.project}-dados-*"]
+    resources = ["${local.arn}:s3:::${local.project}-data-*"]
   }
 
   statement {

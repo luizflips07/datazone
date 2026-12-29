@@ -123,7 +123,7 @@ def source(id_, name="ds", type_="GLUE", status="READY"):
 
 
 def fake(**extra):
-    return FakeDZ([{"id": "p1", "name": "produtor"}, {"id": "p2", "name": "outro"}, {"id": "negado", "name": "x"}],
+    return FakeDZ([{"id": "p1", "name": "producer"}, {"id": "p2", "name": "outro"}, {"id": "negado", "name": "x"}],
                   {"p1": [source("d1"), source("d2", type_="REDSHIFT")], "p2": extra.get("p2", [])},
                   {"d1": ["raw", "trusted"], "d2": ["raw"], "d3": ["raw"]})
 
@@ -134,7 +134,7 @@ def test_resolve_finds_by_database_and_skips_denied_projects():
 
 
 def test_resolve_ignores_failed_and_non_glue_sources():
-    client = FakeDZ([{"id": "p1", "name": "produtor"}], {"p1": [source("d1", status="FAILED_CREATION"), source("d2", type_="REDSHIFT")]},
+    client = FakeDZ([{"id": "p1", "name": "producer"}], {"p1": [source("d1", status="FAILED_CREATION"), source("d2", type_="REDSHIFT")]},
                     {"d1": ["raw"], "d2": ["raw"]})
     with pytest.raises(dz.SyncError, match="nenhum data source"):
         dz.resolve(client, "dom", "raw")
