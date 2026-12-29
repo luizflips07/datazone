@@ -1,5 +1,6 @@
-# Copie para terraform.tfvars (ignorado pelo Git) e preencha. No GitHub Actions estes valores vêm de secrets.
+# Copie para terraform.tfvars (ignorado pelo Git) e preencha. O deploy não usa este arquivo.
 # Os repositórios e databases NÃO ficam aqui: cada um é um arquivo em cadastrados/.
-repositorio_datazone   = "dono/datazone"
-datazone_domain_id     = "dzd-xxxxxxxxxxxxxx"
-datazone_sync_role_arn = "arn:aws:iam::123456789012:role/data-catalog-datazone-sync"
+# Os IDs do DataZone vêm do config.yaml (datazone.domain_id) ou do SSM, e não daqui.
+repositorio_datazone = "dono/datazone"
+# branch             = "main"
+# connection_arn     = "arn:aws:codeconnections:us-east-1:123456789012:connection/..."   # vazio = cria uma

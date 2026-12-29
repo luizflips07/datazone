@@ -1,5 +1,5 @@
 # Conta de Governança (DataZone): role que os pipelines de publicação da produtora assumem para gravar metadados.
-# Aplicada À MÃO, uma vez, com credencial da conta de governança.
+# Aplicada pelo workflow deploy, na mesma conta do pipeline (outra conta não é suportada pelo deploy).
 terraform {
   required_version = ">= 1.11"
   required_providers {
