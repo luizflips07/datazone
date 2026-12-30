@@ -1,0 +1,10 @@
+# Origem aurora-core: tabelas do Aurora PostgreSQL extraídas para o data lake (RAW em Parquet).
+repositorio: luizflips07/aurora-core
+branch: main
+
+glue_database: raw_core
+glue_regiao: us-east-1
+
+owner: squad-dados
+domain: comercial
+classification: confidential
