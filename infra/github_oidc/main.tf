@@ -252,6 +252,13 @@ data "aws_iam_policy_document" "infra" {
     resources = ["*"]
   }
 
+  # DATAZONE_DONOS: o DataZone confere no IAM, em nome do deploy, quem vai virar dono do projeto.
+  statement {
+    sid       = "ProjectOwnersLookup"
+    actions   = ["iam:GetUser", "iam:GetRole"]
+    resources = ["${local.arn}:iam::${local.account}:user/*", "${local.arn}:iam::${local.account}:role/*"]
+  }
+
   statement {
     sid       = "CatalogRolePolicies"
     actions   = ["iam:AttachRolePolicy", "iam:DetachRolePolicy"]
